@@ -4503,11 +4503,13 @@ onUnmounted(() => {
 .sp-topbar {
   --sp-topbar-h: 42px;
   --sp-topbar-inset: 5px;
+  /* 顶部搜索框宽度：越小越居中收窄 */
+  --sp-search-max-width: 480px;
   position: relative;
   width: 100%;
   min-height: var(--sp-topbar-h);
   display: grid;
-  grid-template-columns: 1fr minmax(0, 560px) 1fr;
+  grid-template-columns: 1fr minmax(0, var(--sp-search-max-width)) 1fr;
   align-items: center;
   gap: 16px;
   z-index: 30;
@@ -4546,7 +4548,9 @@ onUnmounted(() => {
 
 .sp-topbar-center {
   grid-column: 2;
+  justify-self: center;
   width: 100%;
+  max-width: var(--sp-search-max-width);
   min-width: 0;
 }
 
