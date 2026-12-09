@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="Fox-Panel">
+<defs><linearGradient id="fox" x1="120" y1="90" x2="400" y2="430" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#14B8A6"/><stop offset=".52" stop-color="#0F766E"/><stop offset="1" stop-color="#115E59"/></linearGradient></defs>
+<rect width="512" height="512" rx="112" fill="url(#fox)"/>
+<path d="M256 402L150 262L138 118L198 166C236 152 276 152 314 166L374 118L362 262L256 402Z" fill="#FFFFFF" fill-opacity=".97"/>
+</svg>

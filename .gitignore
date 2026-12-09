@@ -1,0 +1,40 @@
+# 依赖与构建产物
+node_modules/
+dist/
+dist-ssr/
+coverage/
+*.local
+gopath/
+gocache/
+build-tmp/
+*.exe
+
+# 运行期数据（不进仓库）
+/database/
+/runtime/*
+!/runtime/.gitkeep
+/uploads/*
+!/uploads/.gitkeep
+conf/conf.ini
+data/
+
+# 日志
+logs/
+*.log
+npm-debug.log*
+pnpm-debug.log*
+
+# 编辑器与系统
+.DS_Store
+Thumbs.db
+.idea
+.vscode/*
+!.vscode/settings.json
+!.vscode/extensions.json
+*.suo
+*.sw?
+.history
+.pnpm-store
+
+# 本机构建输出
+out/

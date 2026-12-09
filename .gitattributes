@@ -1,0 +1,39 @@
+# 统一使用 LF，避免 Windows 检出后脚本与容器入口失效
+* text=auto eol=lf
+
+*.vue      eol=lf
+*.js       eol=lf
+*.ts       eol=lf
+*.jsx      eol=lf
+*.tsx      eol=lf
+*.cjs      eol=lf
+*.cts      eol=lf
+*.mjs      eol=lf
+*.mts      eol=lf
+*.json     eol=lf
+*.html     eol=lf
+*.css      eol=lf
+*.less     eol=lf
+*.scss     eol=lf
+*.sass     eol=lf
+*.styl     eol=lf
+*.md       eol=lf
+*.go       eol=lf
+*.mod      eol=lf
+*.sum      eol=lf
+*.ini      eol=lf
+*.yml      eol=lf
+*.yaml     eol=lf
+*.sh       eol=lf
+*.ps1      eol=crlf
+Dockerfile eol=lf
+.gitignore eol=lf
+.gitattributes eol=lf
+
+# 二进制资源不做换行转换
+*.png      binary
+*.jpg      binary
+*.jpeg     binary
+*.webp     binary
+*.ico      binary
+*.db       binary

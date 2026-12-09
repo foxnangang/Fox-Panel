@@ -1,0 +1,15 @@
+services:
+  fox-panel:
+    image: fox-panel:2.45
+    container_name: fox-panel
+    restart: unless-stopped
+    ports:
+      # 左边是宿主机端口，被占用就改成 3006 / 8080 等
+      - "3005:3005"
+    volumes:
+      # 冒号左边改成你的实际数据目录
+      - ./data:/data
+    environment:
+      - TZ=Asia/Shanghai
+    # 日志只走 docker logs，不在数据盘写滚动日志文件
+    command: ["/app/fox-panel", "-log-file=false"]
