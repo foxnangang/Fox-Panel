@@ -273,23 +273,20 @@ onBeforeUnmount(() => {
   position: relative;
   display: flex;
   align-items: center;
-  gap: 3px;
-  width: calc(var(--sp-topbar-h, 42px) * 5.5 + var(--sp-topbar-inset, 5px) * 2);
+  gap: 4px;
+  /* 与右下工具栏等宽：42*5 + 内边距*2 */
+  width: calc(var(--sp-topbar-h, 42px) * 5 + var(--sp-topbar-inset, 5px) * 2);
   height: var(--sp-topbar-h, 42px);
-  padding: var(--sp-topbar-inset, 5px);
+  padding: 0;
   border-radius: var(--sp-ui-radius, 999px);
   border: none;
-  background-color: var(--sp-search-surface-bg);
-  backdrop-filter: var(--sp-search-surface-blur);
-  box-shadow: var(--sp-control-rest-shadow, none);
+  background: none;
+  backdrop-filter: none;
+  box-shadow: none;
   color: var(--sp-search-surface-ink, currentColor);
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.32);
   box-sizing: border-box;
   user-select: none;
-  transition: background-color var(--sp-dur-fast, 160ms) var(--sp-ease, ease);
-}
-
-.sp-music:hover {
-  background-color: var(--sp-search-surface-bg-hover, var(--sp-search-surface-bg));
 }
 
 .sp-music-cover {
@@ -301,11 +298,13 @@ onBeforeUnmount(() => {
   justify-content: center;
   border: 1px solid currentColor;
   border-radius: 50%;
-  background: transparent;
+  background: none;
   color: inherit;
-  opacity: 0.72;
+  opacity: 0.62;
   cursor: pointer;
   padding: 0;
+  transition: opacity var(--sp-dur-fast, 160ms) var(--sp-ease, ease),
+              background-color var(--sp-dur-fast, 160ms) var(--sp-ease, ease);
 }
 
 .sp-music-cover:hover {
@@ -393,13 +392,13 @@ onBeforeUnmount(() => {
 
 .sp-music-progress {
   position: absolute;
-  left: 12px;
-  right: 12px;
-  bottom: 2px;
+  left: 38px;
+  right: 52px;
+  bottom: 4px;
   height: 1.5px;
   border-radius: 999px;
   background: currentColor;
-  opacity: 0.12;
+  opacity: 0.2;
   cursor: pointer;
 }
 
