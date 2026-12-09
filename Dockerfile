@@ -51,7 +51,7 @@ FROM alpine:3.21
 LABEL org.opencontainers.image.title="Fox-Panel" \
       org.opencontainers.image.description="Fox-Panel — self-hosted navigation and bookmarks panel" \
       org.opencontainers.image.licenses="MIT" \
-      org.opencontainers.image.version="2.45"
+      org.opencontainers.image.version="1.0.1"
 
 RUN apk add --no-cache bash ca-certificates tzdata su-exec
 

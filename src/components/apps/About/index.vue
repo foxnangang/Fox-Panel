@@ -28,7 +28,7 @@ const effectivePanelSlogan = computed(() =>
   sanitizeSloganText(appStore.panelSlogan, PANEL_SLOGAN_MAX_LENGTH) || t('apps.about.slogan'),
 )
 
-const versionName = ref('1.0.0')
+const versionName = ref('1.0.1')
 const runtimeEnv = ref('')
 const osRelease = ref('')
 const archLabel = ref('')
@@ -308,6 +308,7 @@ onUnmounted(() => {
       </p>
       <div class="flex items-center gap-2 mt-1.5">
         <span class="sp-version-pill font-mono-tabular">v{{ versionName }}</span>
+        <span class="sp-about-author">{{ $t('apps.about.author') }}</span>
       </div>
     </div>
 
@@ -346,14 +347,53 @@ onUnmounted(() => {
 
     <div class="sp-about-divider" />
 
+    <div class="sp-about-links">
+      <a href="https://github.com/foxnangang/Fox-Panel" target="_blank" rel="noopener noreferrer" class="sp-community-chip">
+        <svg class="w-4 h-4" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+          <path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8Z" />
+        </svg>
+        <span>{{ $t('apps.about.communityGithub') }}</span>
+      </a>
+      <a href="https://hot.foxnan.com/" target="_blank" rel="noopener noreferrer" class="sp-community-chip">
+        <svg class="w-4 h-4" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <rect x="1.6" y="3.2" width="9.6" height="9.6" rx="1.6" />
+          <path d="M11.2 5.6h1.6a1.6 1.6 0 0 1 1.6 1.6v4.2a1.6 1.6 0 0 1-1.6 1.6" />
+          <path d="M4 6.2h4.6M4 8.6h4.6M4 11h3" />
+        </svg>
+        <span>{{ $t('apps.about.aiNews') }}</span>
+      </a>
+      <a href="https://v.foxnan.com/" target="_blank" rel="noopener noreferrer" class="sp-community-chip">
+        <svg class="w-4 h-4" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <circle cx="8" cy="8" r="5.6" />
+          <circle cx="8" cy="8" r="2" />
+          <path d="M8 0.9v2.1M8 13v2.1M0.9 8h2.1M13 8h2.1" />
+        </svg>
+        <span>{{ $t('apps.about.aiLeads') }}</span>
+      </a>
+    </div>
+
+    <div class="sp-about-cta-row">
+      <a href="https://dy.foxnan.com/" target="_blank" rel="noopener noreferrer" class="sp-ai-btn is-primary">
+        {{ $t('apps.about.toolKit') }}
+      </a>
+      <a href="https://dy.foxnan.com/down/" target="_blank" rel="noopener noreferrer" class="sp-ai-btn is-primary">
+        {{ $t('apps.about.toolDouyin') }}
+      </a>
+      <a href="https://wx.foxnan.com/" target="_blank" rel="noopener noreferrer" class="sp-ai-btn is-primary">
+        {{ $t('apps.about.toolWechat') }}
+      </a>
+    </div>
+
     <div class="sp-about-credit">
+      <span class="sp-about-link">{{ $t('apps.about.creditLine') }}</span>
+      <span class="mx-2 opacity-40">·</span>
       <a
-        href="https://igoutu.cn/icons"
+        href="https://www.foxnan.com/"
         target="_blank"
         rel="noopener noreferrer"
         class="sp-about-link"
       >
-        Icons by igoutu.cn
+        {{ $t('apps.about.authorBlog') }}
       </a>
     </div>
 
@@ -708,6 +748,11 @@ onUnmounted(() => {
 
 .sp-ai-btn.is-primary:hover {
   border-color: var(--sp-accent);
+}
+
+.sp-about-author {
+  font-size: 12px;
+  color: var(--sp-ink-muted);
 }
 
 .sp-about-credit {

@@ -1,6 +1,6 @@
 services:
   fox-panel:
-    image: fox-panel:2.45
+    image: fox-panel:1.0.1
     container_name: fox-panel
     restart: unless-stopped
     ports:
