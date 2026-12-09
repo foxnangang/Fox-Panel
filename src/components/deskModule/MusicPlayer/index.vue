@@ -270,15 +270,13 @@ onBeforeUnmount(() => {
       <svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M10.4 3H12v10h-1.6zM4 3v10l5.8-5z" /></svg>
     </button>
 
-    <button
-      type="button"
-      class="sp-music-title"
-      :title="displayTitle"
-      :aria-label="t('musicPlayer.playlist')"
-    >
-      <span class="sp-music-title-text">{{ displayTitle }}</span>
-      <span class="sp-music-time">{{ formatTime(currentTime) }}</span>
-    </button>
+    <div class="sp-music-meta">
+      <span class="sp-music-title-text" :title="displayTitle">{{ displayTitle }}</span>
+      <span class="sp-music-status">
+        {{ playing ? t('musicPlayer.playingStatus') : t('musicPlayer.pausedStatus') }}
+        <span class="sp-music-time">{{ formatTime(currentTime) }}</span>
+      </span>
+    </div>
 
     <button
       type="button"
@@ -314,11 +312,13 @@ onBeforeUnmount(() => {
   position: relative;
   display: flex;
   align-items: center;
-  gap: 2px;
-  height: 34px;
-  padding: 0 6px;
+  gap: 4px;
+  width: 300px;
+  height: 40px;
+  padding: 0 8px;
   border-radius: 999px;
-  background: var(--sp-search-surface-bg, rgba(255, 255, 255, 0.16));
+  background: rgba(17, 24, 39, 0.42);
+  border: 0.5px solid rgba(255, 255, 255, 0.2);
   backdrop-filter: var(--sp-search-surface-blur, blur(12px));
   color: var(--sp-search-surface-ink, #fff);
   user-select: none;
@@ -354,17 +354,18 @@ onBeforeUnmount(() => {
 }
 
 .sp-music-play {
-  width: 26px;
-  height: 26px;
+  width: 30px;
+  height: 30px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  border: 0;
+  border: 1px solid rgba(255, 255, 255, 0.42);
   border-radius: 50%;
-  background: rgba(255, 255, 255, 0.22);
+  background: rgba(255, 255, 255, 0.14);
   color: inherit;
   cursor: pointer;
   padding: 0;
+  flex: 0 0 auto;
 }
 
 .sp-music-play:hover {
@@ -376,31 +377,38 @@ onBeforeUnmount(() => {
   height: 12px;
 }
 
-.sp-music-title {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  max-width: 168px;
-  padding: 0 6px;
-  border: 0;
-  background: transparent;
-  color: inherit;
-  cursor: pointer;
-  font-size: 12.5px;
+.sp-music-meta {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 1px;
+  flex: 1;
+  min-width: 0;
+  padding: 0 4px;
 }
 
 .sp-music-title-text {
+  max-width: 100%;
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
-  max-width: 118px;
+  font-size: 12.5px;
+  line-height: 1.25;
+}
+
+.sp-music-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 10.5px;
+  line-height: 1.2;
+  opacity: 0.72;
 }
 
 .sp-music-time {
   font-family: var(--font-mono, monospace);
-  font-size: 11px;
-  opacity: 0.66;
-  flex: 0 0 auto;
+  font-size: 10.5px;
 }
 
 .sp-music-progress {

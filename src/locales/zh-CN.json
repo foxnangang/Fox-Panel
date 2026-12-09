@@ -679,6 +679,8 @@
     "mute": "静音",
     "unmute": "取消静音",
     "playlist": "播放列表",
-    "empty": "音乐库为空"
+    "empty": "音乐库为空",
+    "playingStatus": "正在播放",
+    "pausedStatus": "已暂停"
   }
 }

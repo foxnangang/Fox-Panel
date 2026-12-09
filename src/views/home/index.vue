@@ -2969,6 +2969,7 @@ onUnmounted(() => {
       >
         <!-- 顶部：Logo + 时钟日期（可独立控制显示；隐藏标题时仍保留 sr-only 主标题维持唯一 h1 地标） -->
         <header v-if="showHeroHeader" class="sp-hero">
+          <div class="sp-hero-row">
           <div
             class="sp-hero-brand"
             :style="heroBrandStyle"
@@ -3032,6 +3033,7 @@ onUnmounted(() => {
           </div>
           <div v-if="!isMobile" class="sp-hero-music">
             <MusicPlayer />
+          </div>
           </div>
         </header>
         <h1 v-else class="sr-only">
@@ -4375,12 +4377,22 @@ onUnmounted(() => {
   align-items: center;
 }
 
+/* 品牌/时钟与右上角播放器同处一行，垂直居中由这一行决定 */
+.sp-hero-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-height: 44px;
+}
+
 /* 顶部右侧：音乐播放器，与品牌/时钟同一行 */
 .sp-hero-music {
   position: absolute;
   right: 0;
-  top: 0;
-  bottom: 0;
+  top: 50%;
+  transform: translateY(-50%);
   display: flex;
   align-items: center;
 }

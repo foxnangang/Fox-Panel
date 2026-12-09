@@ -679,6 +679,8 @@
     "mute": "Mute",
     "unmute": "Unmute",
     "playlist": "Playlist",
-    "empty": "Music library is empty"
+    "empty": "Music library is empty",
+    "playingStatus": "Playing",
+    "pausedStatus": "Paused"
   }
 }

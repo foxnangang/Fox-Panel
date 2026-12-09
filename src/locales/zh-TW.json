@@ -671,6 +671,8 @@
     "mute": "靜音",
     "unmute": "取消靜音",
     "playlist": "播放清單",
-    "empty": "音樂庫為空"
+    "empty": "音樂庫為空",
+    "playingStatus": "正在播放",
+    "pausedStatus": "已暫停"
   }
 }
