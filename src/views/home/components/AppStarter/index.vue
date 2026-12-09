@@ -51,6 +51,11 @@ const regularApps = computed<AppItem[]>(() => [
     icon: 'lucide:folder-up',
   },
   {
+    name: t('apps.musicManager.appName'),
+    componentName: 'MusicManager',
+    icon: 'lucide:music',
+  },
+  {
     name: t('apps.linkSlotManage.appName'),
     componentName: 'LinkSlotManage',
     icon: 'lucide:network',

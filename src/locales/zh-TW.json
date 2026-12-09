@@ -362,6 +362,22 @@
         "dark": "深色 ",
         "light": "淺色 "
       }
+    },
+    "musicManager": {
+      "appName": "音樂",
+      "title": "音樂庫",
+      "subtitle": "共 {n} 首，佔用 {size}",
+      "hint": "支援 mp3 / m4a / aac / wav / ogg / flac，單次上傳上限 200MB。檔案儲存於：",
+      "refresh": "重新整理",
+      "upload": "上傳音樂",
+      "delete": "刪除",
+      "empty": "還沒有音樂，點右上角「上傳音樂」新增",
+      "onlyAudio": "僅支援音訊檔案（mp3 / m4a / aac / wav / ogg / flac）",
+      "uploadSuccess": "已上傳 {n} 首",
+      "uploadSkipped": "{n} 個檔案被略過：{files}",
+      "uploadFailed": "上傳失敗，可能是檔案過大或網路中斷",
+      "deleted": "已刪除",
+      "deleteFailed": "刪除失敗"
     }
   },
   "common": {
@@ -645,5 +661,16 @@
     "oldPasswordRequired": "請輸入舊密碼",
     "roleSuffix": "（{role}）",
     "updatePassword": "修改密碼"
+  },
+  "musicPlayer": {
+    "noTrack": "未選擇音樂",
+    "play": "播放",
+    "pause": "暫停",
+    "prev": "上一首",
+    "next": "下一首",
+    "mute": "靜音",
+    "unmute": "取消靜音",
+    "playlist": "播放清單",
+    "empty": "音樂庫為空"
   }
 }

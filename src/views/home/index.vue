@@ -5,6 +5,7 @@ import { NBackTop, NDropdown, NEllipsis, NModal, NSkeleton, NSpin, useDialog, us
 import { computed, defineAsyncComponent, h, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import AppIcon from './components/AppIcon/index.vue'
 import { Clock, SearchBox } from '@/components/deskModule'
+import MusicPlayer from '@/components/deskModule/MusicPlayer/index.vue'
 import { SvgIcon } from '@/components/common'
 import { deletes, edit, getListWithGroups, saveSortBatch } from '@/api/panel/itemIcon'
 import { edit as editGroupApi, saveSort as saveGroupSortApi } from '@/api/panel/itemIconGroup'
@@ -3029,6 +3030,9 @@ onUnmounted(() => {
               />
             </div>
           </div>
+          <div v-if="!isMobile" class="sp-hero-music">
+            <MusicPlayer />
+          </div>
         </header>
         <h1 v-else class="sr-only">
           {{ panelState.panelConfig.logoText || 'Fox-Panel' }}
@@ -4365,9 +4369,26 @@ onUnmounted(() => {
 
 /* 顶部 Hero */
 .sp-hero {
+  position: relative;
   display: flex;
   flex-direction: column;
   align-items: center;
+}
+
+/* 顶部右侧：音乐播放器，与品牌/时钟同一行 */
+.sp-hero-music {
+  position: absolute;
+  right: 0;
+  top: 0;
+  bottom: 0;
+  display: flex;
+  align-items: center;
+}
+
+@media (max-width: 900px) {
+  .sp-hero-music {
+    display: none;
+  }
 }
 
 .sp-hero-brand {

@@ -367,6 +367,22 @@
         "dark": "Dark ",
         "light": "Light "
       }
+    },
+    "musicManager": {
+      "appName": "Music",
+      "title": "Music library",
+      "subtitle": "{n} tracks · {size}",
+      "hint": "Supports mp3 / m4a / aac / wav / ogg / flac, up to 200MB per upload. Stored in:",
+      "refresh": "Refresh",
+      "upload": "Upload music",
+      "delete": "Delete",
+      "empty": "No music yet — click “Upload music” to add some",
+      "onlyAudio": "Audio files only (mp3 / m4a / aac / wav / ogg / flac)",
+      "uploadSuccess": "{n} track(s) uploaded",
+      "uploadSkipped": "{n} file(s) skipped: {files}",
+      "uploadFailed": "Upload failed — file too large or network interrupted",
+      "deleted": "Deleted",
+      "deleteFailed": "Delete failed"
     }
   },
   "common": {
@@ -653,5 +669,16 @@
     "oldPasswordRequired": "Please enter your current password",
     "roleSuffix": " ({role})",
     "updatePassword": "Change password"
+  },
+  "musicPlayer": {
+    "noTrack": "No track selected",
+    "play": "Play",
+    "pause": "Pause",
+    "prev": "Previous",
+    "next": "Next",
+    "mute": "Mute",
+    "unmute": "Unmute",
+    "playlist": "Playlist",
+    "empty": "Music library is empty"
   }
 }

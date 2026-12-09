@@ -367,6 +367,22 @@
         "dark": "深色 ",
         "light": "浅色 "
       }
+    },
+    "musicManager": {
+      "appName": "音乐",
+      "title": "音乐库",
+      "subtitle": "共 {n} 首，占用 {size}",
+      "hint": "支持 mp3 / m4a / aac / wav / ogg / flac，单次上传上限 200MB。文件保存在：",
+      "refresh": "刷新",
+      "upload": "上传音乐",
+      "delete": "删除",
+      "empty": "还没有音乐，点右上角「上传音乐」添加",
+      "onlyAudio": "只支持音频文件（mp3 / m4a / aac / wav / ogg / flac）",
+      "uploadSuccess": "已上传 {n} 首",
+      "uploadSkipped": "{n} 个文件被跳过：{files}",
+      "uploadFailed": "上传失败，可能是文件过大或网络中断",
+      "deleted": "已删除",
+      "deleteFailed": "删除失败"
     }
   },
   "common": {
@@ -653,5 +669,16 @@
     "oldPasswordRequired": "请输入旧密码",
     "roleSuffix": "（{role}）",
     "updatePassword": "修改密码"
+  },
+  "musicPlayer": {
+    "noTrack": "未选择音乐",
+    "play": "播放",
+    "pause": "暂停",
+    "prev": "上一首",
+    "next": "下一首",
+    "mute": "静音",
+    "unmute": "取消静音",
+    "playlist": "播放列表",
+    "empty": "音乐库为空"
   }
 }

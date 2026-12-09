@@ -6,7 +6,7 @@ DATA_DIR="${ANGE_DATA_DIR:-/data}"
 DEFAULT_CONF_DIR="${APP_DIR}/defaults/conf"
 
 # Create persistent dirs
-mkdir -p "${DATA_DIR}/conf" "${DATA_DIR}/database" "${DATA_DIR}/uploads" "${DATA_DIR}/runtime/temp"
+mkdir -p "${DATA_DIR}/conf" "${DATA_DIR}/database" "${DATA_DIR}/uploads" "${DATA_DIR}/runtime/temp" "${DATA_DIR}/music"
 
 # If this is a fresh volume, initialize config/db from image defaults/seed
 # 1) conf
@@ -51,5 +51,6 @@ link_dir "${APP_DIR}/conf" "${DATA_DIR}/conf"
 link_dir "${APP_DIR}/database" "${DATA_DIR}/database"
 link_dir "${APP_DIR}/uploads" "${DATA_DIR}/uploads"
 link_dir "${APP_DIR}/runtime" "${DATA_DIR}/runtime"
+link_dir "${APP_DIR}/music" "${DATA_DIR}/music"
 
 exec "$@"
