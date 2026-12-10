@@ -935,3 +935,60 @@ a[href]:focus-visible,
     outline-offset: 2px;
   }
 }
+
+/* ==========================================================================
+   品牌皮肤（叠加在浅色底上，仅覆盖配色变量）
+   data-sp-skin 由 useTheme.ts 依据 appStore.theme 写入
+   ========================================================================== */
+
+/* ---------- 宣纸 xuanzhi：暖白纸面 · 墨色字 · 鎏金点缀 ---------- */
+html[data-sp-skin="xuanzhi"] {
+  color-scheme: light;
+  --sp-canvas: #F3F1E9;
+  --sp-surface: #FDFCF8;
+  --sp-subtle: #EBE7DC;
+  --sp-border: #D9D3C5;
+  --sp-border-strong: #C0B8A6;
+  --sp-hover-border: rgba(176, 141, 63, 0.52);
+  --sp-hover-ring: rgba(176, 141, 63, 0.22);
+  --sp-ink: #2A2622;
+  --sp-ink-secondary: #4A443C;
+  --sp-ink-muted: #7E7669;
+  --sp-accent: #A8813A;
+  --sp-accent-hover: #96712F;
+  --sp-accent-pressed: #80601F;
+  --sp-accent-tint: rgba(168, 129, 58, 0.12);
+  --sp-accent-ring: rgba(168, 129, 58, 0.28);
+  --sp-emerald: #3E5646;
+  --sp-amber: #9A6B22;
+  --sp-crimson: #A6403A;
+  --sp-shadow-sm: 0 2px 6px rgba(58, 50, 38, 0.07), 0 1px 2px rgba(58, 50, 38, 0.04);
+  --sp-shadow-md: 0 8px 22px rgba(58, 50, 38, 0.10), 0 2px 6px rgba(58, 50, 38, 0.05);
+  --sp-shadow-lg: 0 18px 40px rgba(58, 50, 38, 0.14);
+}
+
+/* ---------- 凤竹茶舍 fengzhu：米纸 · 玄墨 · 竹青 ---------- */
+html[data-sp-skin="fengzhu"] {
+  color-scheme: light;
+  --sp-canvas: #EFEDE4;
+  --sp-surface: #FFFDF7;
+  --sp-subtle: #E7E4D8;
+  --sp-border: #D6D2C4;
+  --sp-border-strong: #B9B4A3;
+  --sp-hover-border: rgba(62, 86, 70, 0.54);
+  --sp-hover-ring: rgba(62, 86, 70, 0.22);
+  --sp-ink: #22201C;
+  --sp-ink-secondary: #433F37;
+  --sp-ink-muted: #75705F;
+  --sp-accent: #3E5646;
+  --sp-accent-hover: #324539;
+  --sp-accent-pressed: #28382E;
+  --sp-accent-tint: rgba(62, 86, 70, 0.11);
+  --sp-accent-ring: rgba(62, 86, 70, 0.26);
+  --sp-emerald: #3E5646;
+  --sp-amber: #A8813A;
+  --sp-crimson: #A6403A;
+  --sp-shadow-sm: 0 2px 6px rgba(34, 32, 28, 0.07), 0 1px 2px rgba(34, 32, 28, 0.04);
+  --sp-shadow-md: 0 8px 22px rgba(34, 32, 28, 0.10), 0 2px 6px rgba(34, 32, 28, 0.05);
+  --sp-shadow-lg: 0 18px 40px rgba(34, 32, 28, 0.14);
+}

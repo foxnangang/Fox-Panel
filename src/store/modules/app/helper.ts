@@ -3,7 +3,10 @@ import { EXTENSION_SLOGAN_MAX_LENGTH, PANEL_SLOGAN_MAX_LENGTH, sanitizeSloganTex
 
 const LOCAL_NAME = 'appSetting'
 
-export type Theme = 'light' | 'dark' | 'auto'
+export type Theme = 'light' | 'dark' | 'auto' | 'xuanzhi' | 'fengzhu'
+
+export const BRAND_SKIN_THEMES = ['xuanzhi', 'fengzhu'] as const
+export type BrandSkin = typeof BRAND_SKIN_THEMES[number]
 
 export type EffectiveLanguage = 'zh-CN' | 'zh-TW' | 'en-US'
 export type Language = 'auto' | EffectiveLanguage
@@ -56,7 +59,7 @@ export function defaultSetting(): AppState {
 export function getLocalSetting(): AppState {
   const localSetting: Partial<AppState> | undefined = ss.get(LOCAL_NAME)
   const merged = { ...defaultSetting(), ...localSetting }
-  if (merged.theme !== 'light' && merged.theme !== 'dark' && merged.theme !== 'auto')
+  if (merged.theme !== 'light' && merged.theme !== 'dark' && merged.theme !== 'auto' && merged.theme !== 'xuanzhi' && merged.theme !== 'fengzhu')
     merged.theme = 'auto'
   if (merged.language !== 'auto' && merged.language !== 'zh-CN' && merged.language !== 'zh-TW' && merged.language !== 'en-US')
     merged.language = 'auto'

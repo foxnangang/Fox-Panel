@@ -761,19 +761,22 @@ function renderCheckSvg(size = 14) {
 }
 
 const themeDropdownOptions = computed(() => {
-  const itemsList: Array<{ key: 'auto' | 'light' | 'dark'; text: string }> = [
+  const itemsList: Array<{ key: 'auto' | 'light' | 'dark' | 'xuanzhi' | 'fengzhu', text: string }> = [
     { key: 'auto', text: t('panelHome.themeAuto') },
     { key: 'light', text: t('panelHome.themeLight') },
     { key: 'dark', text: t('panelHome.themeDark') },
+    { key: 'xuanzhi', text: t('panelHome.themeXuanzhi') },
+    { key: 'fengzhu', text: t('panelHome.themeFengzhu') },
   ]
   return itemsList.map(opt => ({
     key: opt.key,
     label: () => {
       const active = appStore.theme === opt.key
+      const skinIcon = opt.key === 'xuanzhi' ? 'lucide:file-text' : 'lucide:palette'
       const iconVNode = opt.key === 'auto'
         ? renderMonitorSvg(15)
         : h(SvgIcon, {
-          icon: opt.key === 'light' ? 'lucide:sun' : 'lucide:moon',
+          icon: opt.key === 'light' ? 'lucide:sun' : opt.key === 'dark' ? 'lucide:moon' : skinIcon,
           style: 'font-size: 15px; opacity: 0.88; flex-shrink: 0;',
         })
       return h(
@@ -793,9 +796,13 @@ const themeDropdownOptions = computed(() => {
 })
 
 function handleSelectTheme(key: string | number) {
-  if (key === 'auto' || key === 'light' || key === 'dark')
+  if (key === 'auto' || key === 'light' || key === 'dark' || key === 'xuanzhi' || key === 'fengzhu')
     appStore.setTheme(key)
 }
+
+const themeIconName = computed(() =>
+  appStore.theme === 'dark' ? 'lucide:moon' : appStore.theme === 'auto' ? 'lucide:sun' : appStore.theme === 'light' ? 'lucide:sun' : 'lucide:file-text',
+)
 
 const currentLanguageLabel = computed(() => {
   if (appStore.language === 'auto')
@@ -3133,7 +3140,7 @@ onUnmounted(() => {
                       <rect x="2.5" y="3.5" width="19" height="13" rx="2.2" />
                       <path d="M8.5 20.5h7M12 16.5v4" />
                     </svg>
-                    <SvgIcon v-else :icon="appStore.theme === 'light' ? 'lucide:sun' : 'lucide:moon'" class="text-[17px]" />
+                    <SvgIcon v-else :icon="themeIconName" class="text-[17px]" />
                     <svg
                       viewBox="0 0 16 16"
                       fill="none"
@@ -3455,7 +3462,7 @@ onUnmounted(() => {
                         <rect x="2.5" y="3.5" width="19" height="13" rx="2.2" />
                         <path d="M8.5 20.5h7M12 16.5v4" />
                       </svg>
-                      <SvgIcon v-else :icon="appStore.theme === 'light' ? 'lucide:sun' : 'lucide:moon'" class="text-[17px]" />
+                      <SvgIcon v-else :icon="themeIconName" class="text-[17px]" />
                       <svg
                         viewBox="0 0 16 16"
                         fill="none"

@@ -163,6 +163,10 @@ const hasWallpaper = computed(() =>
 )
 
 const currentThemeLabel = computed(() => {
+  if (appStore.theme === 'xuanzhi')
+    return t('panelHome.themeXuanzhi')
+  if (appStore.theme === 'fengzhu')
+    return t('panelHome.themeFengzhu')
   if (appStore.theme === 'light')
     return t('panelHome.themeLight')
   if (appStore.theme === 'dark')
@@ -193,6 +197,8 @@ const themeDropdownOptions = computed(() => {
     { key: 'auto', text: t('panelHome.themeAuto') },
     { key: 'light', text: t('panelHome.themeLight') },
     { key: 'dark', text: t('panelHome.themeDark') },
+    { key: 'xuanzhi', text: t('panelHome.themeXuanzhi') },
+    { key: 'fengzhu', text: t('panelHome.themeFengzhu') },
   ]
   return itemsList.map(opt => ({
     key: opt.key,
@@ -240,7 +246,7 @@ const languageDropdownOptions = computed(() => {
 })
 
 function handleSelectTheme(key: string | number) {
-  if (key === 'auto' || key === 'light' || key === 'dark')
+  if (key === 'auto' || key === 'light' || key === 'dark' || key === 'xuanzhi' || key === 'fengzhu')
     appStore.setTheme(key)
 }
 

@@ -146,6 +146,8 @@ function renderLanguageBadgeSvg(badgeText: string, size = 15, isLatin = false): 
 }
 
 export function renderThemeOptionIcon(theme: Theme, size = 15): VNode {
+  if (theme === 'xuanzhi' || theme === 'fengzhu')
+    return renderSunIcon(size)
   if (theme === 'light')
     return renderSunIcon(size)
   if (theme === 'dark')

@@ -28,7 +28,7 @@ const effectivePanelSlogan = computed(() =>
   sanitizeSloganText(appStore.panelSlogan, PANEL_SLOGAN_MAX_LENGTH) || t('apps.about.slogan'),
 )
 
-const versionName = ref('1.1.3')
+const versionName = ref('1.2.0')
 const runtimeEnv = ref('')
 const osRelease = ref('')
 const archLabel = ref('')

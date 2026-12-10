@@ -652,7 +652,9 @@
     "themeAuto": "System",
     "themeDark": "Dark",
     "themeLight": "Light",
-    "themePrefix": "Theme: {mode}"
+    "themePrefix": "Theme: {mode}",
+    "themeXuanzhi": "Xuan Paper (warm light)",
+    "themeFengzhu": "Fengzhu Teahouse"
   },
   "settingUserInfo": {
     "confirmLogoutText": "Are you sure you want to logout?",

@@ -644,7 +644,9 @@
     "themeAuto": "跟隨系統",
     "themeDark": "深色",
     "themeLight": "淺色",
-    "themePrefix": "主題：{mode}"
+    "themePrefix": "主題：{mode}",
+    "themeXuanzhi": "宣紙（暖白）",
+    "themeFengzhu": "鳳竹茶舍（墨綠米紙）"
   },
   "settingUserInfo": {
     "confirmLogoutText": "確定要登出嗎？",

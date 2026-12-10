@@ -652,7 +652,9 @@
     "themeAuto": "跟随系统",
     "themeDark": "暗色",
     "themeLight": "亮色",
-    "themePrefix": "主题：{mode}"
+    "themePrefix": "主题：{mode}",
+    "themeXuanzhi": "宣纸（暖白）",
+    "themeFengzhu": "凤竹茶舍（墨绿米纸）"
   },
   "settingUserInfo": {
     "confirmLogoutText": "你确定要退出登录吗？",
