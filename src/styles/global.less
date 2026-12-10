@@ -992,3 +992,130 @@ html[data-sp-skin="fengzhu"] {
   --sp-shadow-md: 0 8px 22px rgba(34, 32, 28, 0.10), 0 2px 6px rgba(34, 32, 28, 0.05);
   --sp-shadow-lg: 0 18px 40px rgba(34, 32, 28, 0.14);
 }
+
+/* ==========================================================================
+   版式皮肤：宣纸 / 凤竹茶舍
+   纸面画布（替换壁纸）+ 薄卡（1px 细边 / 收紧圆角）+ 分组标题鎏金细线
+   ========================================================================== */
+
+html[data-sp-skin="xuanzhi"] {
+  --sp-skin-card-bg: rgba(255, 253, 247, 0.72);
+  --sp-skin-card-bg-hover: rgba(255, 255, 252, 0.92);
+  --sp-skin-paper-top: #FBF9F3;
+  --sp-skin-canvas: #F3F1E9;
+}
+
+html[data-sp-skin="fengzhu"] {
+  --sp-skin-card-bg: rgba(255, 253, 247, 0.66);
+  --sp-skin-card-bg-hover: rgba(255, 255, 250, 0.9);
+  --sp-skin-paper-top: #FAF8F1;
+  --sp-skin-canvas: #EFEDE4;
+}
+
+/* ---------- 纸面画布：隐藏壁纸，换成纸底 + 极淡颗粒 ---------- */
+html[data-sp-skin] .sp-wallpaper-layer {
+  display: none !important;
+}
+
+html[data-sp-skin] .sp-wallpaper-mask {
+  background-color: transparent !important;
+}
+
+html[data-sp-skin] .sp-home.is-wallpaper-canvas,
+html[data-sp-skin] .sp-home.is-clean-canvas {
+  background-color: var(--sp-skin-canvas) !important;
+  background-image:
+    radial-gradient(1100px 620px at 50% -14%, var(--sp-skin-paper-top) 0%, rgba(255, 255, 255, 0) 62%),
+    radial-gradient(900px 520px at 88% 6%, rgba(168, 129, 58, 0.055) 0%, rgba(255, 255, 255, 0) 60%),
+    radial-gradient(820px 520px at 8% 96%, rgba(62, 86, 70, 0.05) 0%, rgba(255, 255, 255, 0) 62%) !important;
+}
+
+html[data-sp-skin] .sp-home::after {
+  content: '';
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 0;
+  opacity: 0.05;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.8' numOctaves='3'/%3E%3C/filter%3E%3Crect width='140' height='140' filter='url(%23n)' opacity='0.6'/%3E%3C/svg%3E");
+}
+
+/* ---------- 薄卡：1px 细边、更克制的圆角与阴影 ---------- */
+html[data-sp-skin] .sp-compact-box {
+  border: 1px solid var(--sp-border) !important;
+  border-radius: 15px !important;
+  background-color: var(--sp-skin-card-bg) !important;
+  box-shadow: none !important;
+  transition:
+    border-color 220ms var(--sp-ease),
+    background-color 220ms var(--sp-ease),
+    box-shadow 220ms var(--sp-ease),
+    transform 220ms var(--sp-ease) !important;
+}
+
+html[data-sp-skin] .sp-compact-tile:hover .sp-compact-box {
+  border-color: var(--sp-accent-ring) !important;
+  background-color: var(--sp-skin-card-bg-hover) !important;
+  box-shadow: var(--sp-shadow-md) !important;
+  transform: translateY(-2px);
+}
+
+html[data-sp-skin] .sp-detail-card {
+  border: 1px solid var(--sp-border) !important;
+  border-radius: 15px !important;
+  background-color: var(--sp-skin-card-bg) !important;
+  box-shadow: none !important;
+}
+
+html[data-sp-skin] .sp-detail-card:hover {
+  border-color: var(--sp-accent-ring) !important;
+  box-shadow: var(--sp-shadow-md) !important;
+}
+
+/* ---------- 分组标题：鎏金点 + 细分割线 ---------- */
+html[data-sp-skin] .sp-group-header {
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--sp-border);
+}
+
+html[data-sp-skin] .sp-group-title-wrap::before {
+  content: '';
+  display: inline-block;
+  width: 5px;
+  height: 5px;
+  margin-right: 9px;
+  border-radius: 50%;
+  background: var(--sp-accent);
+  vertical-align: middle;
+  transform: translateY(-1px);
+}
+
+html[data-sp-skin] .sp-group-title {
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+/* 凤竹茶舍：字距再放宽一点，气质更静 */
+html[data-sp-skin="fengzhu"] .sp-group-title {
+  letter-spacing: 0.08em;
+  font-weight: 500;
+}
+
+html[data-sp-skin="fengzhu"] .sp-brand-title {
+  letter-spacing: 0.12em;
+  font-weight: 500;
+}
+
+/* ---------- 控制条（搜索 / 工具栏）：去掉冷色描边，换成纸边 ---------- */
+html[data-sp-skin] .sp-search-bar,
+html[data-sp-skin] .sp-top-tool-group {
+  border: 1px solid var(--sp-border) !important;
+  background-color: var(--sp-skin-card-bg) !important;
+  box-shadow: none !important;
+}
+
+html[data-sp-skin] .sp-search-bar:hover,
+html[data-sp-skin] .sp-top-tool-group:hover {
+  background-color: var(--sp-skin-card-bg-hover) !important;
+  box-shadow: var(--sp-shadow-sm) !important;
+}
