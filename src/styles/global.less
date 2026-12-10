@@ -999,17 +999,21 @@ html[data-sp-skin="fengzhu"] {
    ========================================================================== */
 
 html[data-sp-skin="xuanzhi"] {
-  --sp-skin-card-bg: rgba(255, 253, 247, 0.72);
-  --sp-skin-card-bg-hover: rgba(255, 255, 252, 0.92);
-  --sp-skin-paper-top: #FBF9F3;
-  --sp-skin-canvas: #F3F1E9;
+  --sp-skin-card-bg: rgba(255, 252, 244, 0.78);
+  --sp-skin-card-bg-hover: rgba(255, 254, 249, 0.94);
+  --sp-skin-paper-top: #FCFAF3;
+  --sp-skin-canvas: #F6F2E7;
+  --sp-skin-glow-a: rgba(168, 129, 58, 0.10);
+  --sp-skin-glow-b: rgba(168, 129, 58, 0.05);
 }
 
 html[data-sp-skin="fengzhu"] {
-  --sp-skin-card-bg: rgba(255, 253, 247, 0.66);
-  --sp-skin-card-bg-hover: rgba(255, 255, 250, 0.9);
-  --sp-skin-paper-top: #FAF8F1;
-  --sp-skin-canvas: #EFEDE4;
+  --sp-skin-card-bg: rgba(250, 252, 246, 0.72);
+  --sp-skin-card-bg-hover: rgba(253, 255, 250, 0.92);
+  --sp-skin-paper-top: #F3F5EC;
+  --sp-skin-canvas: #E9ECE2;
+  --sp-skin-glow-a: rgba(62, 86, 70, 0.13);
+  --sp-skin-glow-b: rgba(62, 86, 70, 0.06);
 }
 
 /* ---------- 纸面画布：隐藏壁纸，换成纸底 + 极淡颗粒 ---------- */
@@ -1026,8 +1030,8 @@ html[data-sp-skin] .sp-home.is-clean-canvas {
   background-color: var(--sp-skin-canvas) !important;
   background-image:
     radial-gradient(1100px 620px at 50% -14%, var(--sp-skin-paper-top) 0%, rgba(255, 255, 255, 0) 62%),
-    radial-gradient(900px 520px at 88% 6%, rgba(168, 129, 58, 0.055) 0%, rgba(255, 255, 255, 0) 60%),
-    radial-gradient(820px 520px at 8% 96%, rgba(62, 86, 70, 0.05) 0%, rgba(255, 255, 255, 0) 62%) !important;
+    radial-gradient(900px 520px at 88% 6%, var(--sp-skin-glow-a) 0%, rgba(255, 255, 255, 0) 60%),
+    radial-gradient(820px 520px at 8% 96%, var(--sp-skin-glow-b) 0%, rgba(255, 255, 255, 0) 62%) !important;
 }
 
 html[data-sp-skin] .sp-home::after {
@@ -1072,12 +1076,7 @@ html[data-sp-skin] .sp-detail-card:hover {
   box-shadow: var(--sp-shadow-md) !important;
 }
 
-/* ---------- 分组标题：鎏金点 + 细分割线 ---------- */
-html[data-sp-skin] .sp-group-header {
-  padding-bottom: 10px;
-  border-bottom: 1px solid var(--sp-border);
-}
-
+/* ---------- 分组标题：鎏金点（无分割线） ---------- */
 html[data-sp-skin] .sp-group-title-wrap::before {
   content: '';
   display: inline-block;
@@ -1088,6 +1087,14 @@ html[data-sp-skin] .sp-group-title-wrap::before {
   background: var(--sp-accent);
   vertical-align: middle;
   transform: translateY(-1px);
+}
+
+/* 凤竹：方点（竹节），与宣纸的圆点区分 */
+html[data-sp-skin="fengzhu"] .sp-group-title-wrap::before {
+  width: 4px;
+  height: 4px;
+  border-radius: 0.5px;
+  transform: translateY(-1px) rotate(0deg);
 }
 
 html[data-sp-skin] .sp-group-title {
@@ -1104,6 +1111,23 @@ html[data-sp-skin="fengzhu"] .sp-group-title {
 html[data-sp-skin="fengzhu"] .sp-brand-title {
   letter-spacing: 0.12em;
   font-weight: 500;
+}
+
+/* 凤竹：卡片更方正、边线带一点竹青，和宣纸的暖圆感拉开距离 */
+html[data-sp-skin="fengzhu"] .sp-compact-box,
+html[data-sp-skin="fengzhu"] .sp-detail-card {
+  border-radius: 12px !important;
+  border-color: rgba(62, 86, 70, 0.16) !important;
+}
+
+html[data-sp-skin="fengzhu"] .sp-compact-tile:hover .sp-compact-box,
+html[data-sp-skin="fengzhu"] .sp-detail-card:hover {
+  border-color: rgba(62, 86, 70, 0.42) !important;
+}
+
+html[data-sp-skin="fengzhu"] .sp-search-bar,
+html[data-sp-skin="fengzhu"] .sp-top-tool-group {
+  border-color: rgba(62, 86, 70, 0.18) !important;
 }
 
 /* ---------- 控制条（搜索 / 工具栏）：去掉冷色描边，换成纸边 ---------- */
