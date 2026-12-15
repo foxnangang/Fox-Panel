@@ -7,6 +7,7 @@ coverage/
 gopath/
 gocache/
 build-tmp/
+dist-release/
 *.exe
 
 # 运行期数据（不进仓库）

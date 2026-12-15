@@ -397,8 +397,9 @@ onBeforeUnmount(() => {
   bottom: 4px;
   height: 1.5px;
   border-radius: 999px;
-  background: currentColor;
-  opacity: 0.2;
+  /* 轨道不画线：只在播放时有进度填充，暂停时完全不显示 */
+  background: transparent;
+  opacity: 1;
   cursor: pointer;
 }
 
@@ -410,6 +411,6 @@ onBeforeUnmount(() => {
 }
 
 .sp-music:hover .sp-music-progress {
-  opacity: 0.2;
+  background: transparent;
 }
 </style>

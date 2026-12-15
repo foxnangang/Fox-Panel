@@ -1,0 +1,20 @@
+[Unit]
+Description=Fox-Panel navigation panel
+Documentation=https://github.com/foxnangang/Fox-Panel
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=foxpanel
+Group=foxpanel
+# 数据目录放在 /opt/fox-panel/data；程序用相对路径读 conf/ database/ uploads/ runtime/
+WorkingDirectory=/opt/fox-panel/data
+ExecStart=/opt/fox-panel/fox-panel -data-dir=/opt/fox-panel/data -host=127.0.0.1 -port=3005 -log-file=false
+Restart=always
+RestartSec=3
+LimitNOFILE=65535
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target

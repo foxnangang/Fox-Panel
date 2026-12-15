@@ -3,12 +3,9 @@ import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { NButton, NModal, useMessage } from 'naive-ui'
 import { useI18n } from 'vue-i18n'
 import type { UpdateCheckResult } from '@/api/system/about'
-import { applyUpdate, checkUpdate, get as getAboutInfo } from '@/api/system/about'
+import { applyUpdate, get as getAboutInfo } from '@/api/system/about'
 import { useAppStore, useAuthStore } from '@/store'
 import { PANEL_SLOGAN_MAX_LENGTH, sanitizeSloganText } from '@/utils/slogan'
-import srcGithub from '@/assets/about_image/github.png'
-import srcTelegram from '@/assets/about_image/telegram.svg'
-import srcMarket from '@/assets/about_image/market.svg'
 import srcOpenWrt from '@/assets/about_image/openwrt.svg'
 import srcLinux from '@/assets/about_image/linux-color.svg'
 import srcLinuxLight from '@/assets/about_image/linux-color-light.svg'
@@ -28,13 +25,13 @@ const effectivePanelSlogan = computed(() =>
   sanitizeSloganText(appStore.panelSlogan, PANEL_SLOGAN_MAX_LENGTH) || t('apps.about.slogan'),
 )
 
-const versionName = ref('1.2.2')
+// 默认取构建时注入的版本，接口返回后覆盖；不再手写常量
+const versionName = ref(String(import.meta.env.VITE_APP_VERSION || ''))
 const runtimeEnv = ref('')
 const osRelease = ref('')
 const archLabel = ref('')
 const canSelfUpdate = ref(false)
 
-const checkingUpdate = ref(false)
 const updateModalShow = ref(false)
 const updateInfo = ref<UpdateCheckResult | null>(null)
 const updating = ref(false)
@@ -151,36 +148,6 @@ function clearPollTimer() {
   if (pollTimer !== null) {
     clearTimeout(pollTimer)
     pollTimer = null
-  }
-}
-
-async function handleCheckUpdate() {
-  if (checkingUpdate.value)
-    return
-  checkingUpdate.value = true
-  try {
-    const res = await checkUpdate()
-    if (res.code !== 0 || !res.data) {
-      ms.error(res.msg || t('apps.about.checkUpdateFailed'))
-      return
-    }
-    const data = res.data
-    if (data.currentVersion)
-      versionName.value = data.currentVersion.trim()
-    if (!data.hasUpdate) {
-      ms.success(t('apps.about.alreadyLatest', { version: data.currentVersion || versionName.value }))
-      return
-    }
-    updateInfo.value = data
-    updateStage.value = 'idle'
-    updating.value = false
-    updateModalShow.value = true
-  }
-  catch (err: any) {
-    ms.error(err?.message || t('apps.about.checkUpdateFailed'))
-  }
-  finally {
-    checkingUpdate.value = false
   }
 }
 

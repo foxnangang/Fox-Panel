@@ -2,7 +2,7 @@
 
 轻量、自托管的网站导航与网页收藏面板。单二进制、零外部依赖，默认 SQLite，部署即用。
 
-当前版本 **v1.0.0**。
+当前版本 **v1.2.5**。
 
 ---
 
@@ -16,16 +16,48 @@
 - **多语言**：简体中文 / 繁體中文 / English，切换即时生效
 - **公开访客空间**：分组可标记公开 / 私密，未登录访客仅能浏览公开内容
 - **备份与迁移**：完整 ZIP 导出（图标、壁纸、分组、外观），导入支持追加 / 覆盖双模式与单事务回滚；支持导入浏览器收藏夹 HTML
+- **内置音乐播放器**：读取数据目录 `music/`，面板右上角迷你播放
 - **安全基线**：bcrypt 密码哈希、IP + 账号双维度防爆破限流、SVG 净化、SSRF 内网防护、CSP / COOP / CORP / X-Frame-Options 等响应头
 
 ## 安装
+
+两种形态，任选一种：**Linux 原生二进制（systemd）** 或 **Docker**。数据目录格式完全一致，迁移互通用。
+
+### Linux 原生部署（systemd，无 Docker）
+
+发行包 `fox-panel-<版本>-linux-amd64.tar.gz`（或 `arm64`），内含静态二进制、种子数据和安装脚本：
+
+```bash
+tar xzf fox-panel-1.2.5-linux-amd64.tar.gz
+cd fox-panel-1.2.5-linux-amd64
+sudo sh deploy/install.sh            # 默认装到 /opt/fox-panel，用户 foxpanel，监听 127.0.0.1:3005
+```
+
+脚本会：建系统用户与目录 → 放二进制 → 首次初始化种子库（已有数据不覆盖）→ 写 `/etc/systemd/system/fox-panel.service` 并开机自启 → 本机自测。
+
+常用选项：`--dir /opt/fox-panel`、`--user www`、`--host 0.0.0.0`、`--port 3005`、`--trusted-proxies 127.0.0.1,::1`。
+
+**反代与 HTTPS**：照 `deploy/nginx.example.conf` 改域名和证书路径即可；证书用 acme.sh / certbot 独立签发。反代后面务必确认 `conf/conf.ini` 的 `[base] trusted_proxies` 已配（install.sh 默认会写 `127.0.0.1,::1`）。
+
+**升级**：换二进制重启即可（约 1 秒，数据不动）
+
+```bash
+systemctl stop fox-panel
+install -m 0755 fox-panel.new /opt/fox-panel/fox-panel
+systemctl start fox-panel
+```
+
+**日志**：`journalctl -u fox-panel -f`（`-log-file=false` 只走系统日志）。
+**卸载**：`systemctl disable --now fox-panel; rm /etc/systemd/system/fox-panel.service; systemctl daemon-reload`（数据目录自行决定留删）。
+
+自力打这个包：`sh scripts/package-linux.sh amd64`（需要 Go 1.22+ 和 Node 22+）。
 
 ### Docker Compose（推荐）
 
 ```yaml
 services:
   fox-panel:
-    image: fox-panel:1.0.0
+    image: fox-panel:1.2.5
     container_name: fox-panel
     restart: unless-stopped
     ports:
@@ -44,22 +76,22 @@ docker logs -f fox-panel
 
 ### 离线镜像导入
 
-从 [Releases](../../releases) 下载镜像归档后：
+从 [Releases](../../releases) 下载归档后：
 
 - **NAS 图形界面**：Docker → 镜像 → 添加镜像 → 选择导入镜像 → 选中 `.tar`（图形界面只认未压缩的 `.tar`）
 - **命令行**：
 
 ```bash
-docker load -i fox-panel-1.0.0-image.tar
+docker load -i fox-panel-1.2.5-image.tar
 ```
 
 ### 从源码构建
 
 ```bash
-docker build -t fox-panel:1.0.0 .
+docker build -t fox-panel:1.2.5 .
 ```
 
-本机交叉编译（不需要在服务器装 Go / Node）见 [docs/维护手册.md](./docs/维护手册.md)。
+本机交叉编译（不需要在服务器装 Go / Node）见 [docs/维护手册.md](./docs/维护手册.md)；打 Linux 原生发行包用 `sh scripts/package-linux.sh [amd64|arm64]`。
 
 ## 首次登录
 
@@ -91,13 +123,14 @@ docker build -t fox-panel:1.0.0 .
 
 ## 数据与备份
 
-所有状态集中在数据目录（容器内 `/data`）：
+所有状态集中在数据目录（容器内 `/data`，原生部署是 `<安装目录>/data`）：
 
 ```
 data/
 ├── conf/       运行配置
 ├── database/   SQLite 数据库（账号、分组、站点、外观）
 ├── uploads/    上传的图标与壁纸
+├── music/      音乐播放器的音频文件
 └── runtime/    临时文件
 ```
 
@@ -105,7 +138,7 @@ data/
 
 ## 版本与升级
 
-版本线独立管理，从 `v1.0.0` 起。升级与回滚方式见 [docs/维护手册.md](./docs/维护手册.md)。
+版本线独立管理，从 `v1.0.0` 起，当前 `v1.2.5`。版本号单一来源是 `package.json`（构建时自动同步到 `assets/version` 与 `.env`）。升级与回滚方式见 [docs/维护手册.md](./docs/维护手册.md)。
 
 ## 目录结构
 
@@ -120,6 +153,8 @@ lang/              后端语言文件
 src/               前端源码（Vue 3 + TypeScript + Naive UI + Tailwind）
 public/            静态资源（favicon 等）
 seed/              首次启动的种子数据与预置壁纸
+deploy/            原生部署：install.sh / fox-panel.service / nginx.example.conf
+scripts/           构建与打包：build.sh / build.ps1 / package-linux.sh
 docker/            容器入口脚本
 docs/              维护手册与部署说明
 ```

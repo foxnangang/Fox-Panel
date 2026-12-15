@@ -761,18 +761,17 @@ function renderCheckSvg(size = 14) {
 }
 
 const themeDropdownOptions = computed(() => {
-  const itemsList: Array<{ key: 'auto' | 'light' | 'dark' | 'xuanzhi' | 'fengzhu', text: string }> = [
+  const itemsList: Array<{ key: 'auto' | 'light' | 'dark' | 'fengzhu', text: string }> = [
     { key: 'auto', text: t('panelHome.themeAuto') },
     { key: 'light', text: t('panelHome.themeLight') },
     { key: 'dark', text: t('panelHome.themeDark') },
-    { key: 'xuanzhi', text: t('panelHome.themeXuanzhi') },
     { key: 'fengzhu', text: t('panelHome.themeFengzhu') },
   ]
   return itemsList.map(opt => ({
     key: opt.key,
     label: () => {
       const active = appStore.theme === opt.key
-      const skinIcon = opt.key === 'xuanzhi' ? 'lucide:file-text' : 'lucide:palette'
+      const skinIcon = 'lucide:palette'
       const iconVNode = opt.key === 'auto'
         ? renderMonitorSvg(15)
         : h(SvgIcon, {
@@ -796,7 +795,7 @@ const themeDropdownOptions = computed(() => {
 })
 
 function handleSelectTheme(key: string | number) {
-  if (key === 'auto' || key === 'light' || key === 'dark' || key === 'xuanzhi' || key === 'fengzhu')
+  if (key === 'auto' || key === 'light' || key === 'dark' || key === 'fengzhu')
     appStore.setTheme(key)
 }
 

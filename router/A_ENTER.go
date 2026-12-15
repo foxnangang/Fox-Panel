@@ -267,6 +267,22 @@ func BuildEngine() (*gin.Engine, webAssetSource) {
 				c.Status(http.StatusNotFound)
 			}
 		})
+
+		// SPA 回退（1.2.4 起前端改用 history 路由）：
+		// 非 /api、非静态资源、且路径不带扩展名时，统一返回 index.html，
+		// 保证刷新 /dashboard 这类深链不会 404。
+		router.NoRoute(func(c *gin.Context) {
+			reqPath := c.Request.URL.Path
+			if reqPath == "/api" || strings.HasPrefix(reqPath, "/api/") {
+				c.JSON(http.StatusNotFound, gin.H{"code": 404, "msg": "not found"})
+				return
+			}
+			if path.Ext(reqPath) != "" {
+				c.Status(http.StatusNotFound)
+				return
+			}
+			indexHandler(c)
+		})
 	}
 
 	// 上传的文件

@@ -506,12 +506,12 @@ export function useTheme() {
     { immediate: true },
   )
 
-  // 品牌皮肤（宣纸 / 凤竹茶舍）：叠加在浅色底上，只覆盖配色变量
+  // 品牌皮肤（凤竹茶舍）：叠加在浅色底上，只覆盖配色变量
   watch(
     () => appStore.theme,
     (theme) => {
       const root = document.documentElement
-      const skin = theme === 'xuanzhi' || theme === 'fengzhu' ? theme : ''
+      const skin = theme === 'fengzhu' ? theme : ''
       if (skin)
         root.setAttribute('data-sp-skin', skin)
       else

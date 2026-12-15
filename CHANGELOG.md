@@ -2,6 +2,47 @@
 
 版本线独立管理，语义化版本（`主版本.次版本.修订号`）。
 
+## [1.2.5] - 2026-12-11
+
+### 变更
+
+- **移除「宣纸（暖白）」主题**：主题菜单只剩 自动 / 浅色 / 深色 / 凤竹茶舍
+- 同步清理 `Theme` 类型、`BRAND_SKIN_THEMES`、主题图标与样式变量块、三套语言包条目
+- 旧用户若保存过 @xuanzhi@ 主题，读取时会自动回退为「自动」，不会白屏
+
+### 构建
+
+- **版本号改为单一来源**：`add-frontend-version.js` 直接读 `package.json` 的 `version`，自动同步到 `.env`（`VITE_APP_VERSION`）与 `assets/version`（`版本码|版本名`，编译进二进制）
+- `build-only` 脚本前置执行该同步，`pnpm build` / `pnpm build-only` 都会保持一致，不再需要手改多处
+- 「关于」页版本兜底值改为读 `import.meta.env.VITE_APP_VERSION`，去掉硬编码
+- 清理 `About/index.vue` 中的死代码：未使用的 `srcGithub` / `srcTelegram` / `srcMarket` 图片导入、无人调用的 `handleCheckUpdate` 函数，以及随之失效的 `checkUpdate` 导入与 `checkingUpdate` 状态
+- 至此 `pnpm build`（含 `vue-tsc` 类型检查）可零错误通过，不再需要绕过类型检查
+
+### 部署与发行（2026-12-15 补）
+
+- 新增 `deploy/`：`install.sh`（systemd 一键安装，建用户/目录、初始化种子库、写服务、自测）、`fox-panel.service`、`nginx.example.conf`
+- 新增 `scripts/package-linux.sh`：打 Linux 原生发行包（amd64 / arm64），产出 `fox-panel-<版本>-linux-<arch>.tar.gz` + `.sha256`
+- `scripts/build.sh` / `build.ps1`：版本号改读 `package.json`，原生构建不再写 `ISDOCKER`，支持 `GOARCH`
+- 文档：README / `docs/部署说明.md` / `docs/维护手册.md` 补全「Linux 原生部署（systemd，无 Docker）」；修正过时的版本号、hash 路由描述与版本号改动说明
+- 发行物：`fox-panel-1.2.5-linux-amd64.tar.gz`、`fox-panel-1.2.5-linux-arm64.tar.gz`（34MB，含二进制 + 种子数据 + deploy）
+- 反代示例修正：不重复下发应用已发的安全头（X-Frame-Options / X-Content-Type-Options / Referrer-Policy），只补 HSTS
+
+## [1.2.4] - 2026-12-11
+
+### 变更
+
+- 前端路由由 hash 模式改为 **history 模式**：访问地址从 `/#/` 变为 `/`，URL 更干净
+- 后端新增 SPA 回退：非 `/api`、非静态资源、且路径无扩展名时统一返回 `index.html`，刷新 `/dashboard` 这类深链不再 404
+- 兼容旧链接：访问 `/#/xxx` 自动重写为 `/xxx`，旧书签仍可用
+- 版本号 1.2.3 → 1.2.4
+
+## [1.2.3] - 2026-12-11
+
+### 变更
+
+- 播放器进度条轨道不再画线：`.sp-music-progress` 由 `background: currentColor; opacity: .2` 改为 `background: transparent`，暂停时下方那条淡横线彻底消失，仅保留播放中的进度填充
+- 进度条仍可点击跳转（命中区域不变），只是不再显示空轨道
+
 ## [1.1.2] - 2026-12-09
 
 ### 变更

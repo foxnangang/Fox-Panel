@@ -1,6 +1,6 @@
 {
   "name": "fox-panel",
-  "version": "1.2.2",
+  "version": "1.2.5",
   "private": false,
   "description": "Fox-Panel Web",
   "author": "Fox-Panel",
@@ -14,7 +14,7 @@
     "build:frontend": "run-p add-version type-check build-only",
     "add-version": "node ./add-frontend-version.js",
     "preview": "vite preview",
-    "build-only": "vite build",
+    "build-only": "node ./add-frontend-version.js && vite build",
     "type-check": "vue-tsc --noEmit",
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
