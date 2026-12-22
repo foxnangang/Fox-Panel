@@ -7,7 +7,7 @@ import AppIcon from './components/AppIcon/index.vue'
 import { Clock, SearchBox } from '@/components/deskModule'
 import MusicPlayer from '@/components/deskModule/MusicPlayer/index.vue'
 import { SvgIcon } from '@/components/common'
-import { deletes, edit, getListWithGroups, reportItemVisit, saveSortBatch } from '@/api/panel/itemIcon'
+import { batchEditItems, batchMergeItems, batchMoveItems, deletes, edit, getListWithGroups, reportItemVisit, saveSortBatch } from '@/api/panel/itemIcon'
 import { edit as editGroupApi, saveSort as saveGroupSortApi } from '@/api/panel/itemIconGroup'
 import { get as getAboutInfo } from '@/api/system/about'
 import { copyToClipboard, getAccountAvatarInitial, getAccountDisplayName, isImeComposing, isSafeNavigationUrl, logoutAccountSession, logoutAllAccountSessions, resetMobileViewportScale, sanitizeFooterHtml, setTitle, switchToSavedAccount, syncSavedAccountPoolSessions, toSafeCssUrl, updateLocalUserInfo } from '@/utils/cmn'
@@ -267,6 +267,7 @@ const collapsedGroupMap = ref<Record<number, boolean>>(loadCollapsedGroupMap())
 const canDragGroups = computed(() =>
   isLoggedIn.value
   && !isFilteredView.value
+  && !multiSelectMode.value
   && !mobileSearchExpanded.value
   && !mobileToolsExpanded.value
   && !isSavingSort.value
@@ -320,8 +321,46 @@ const frequentItems = computed<Panel.ItemInfo[]>(() => {
 const showFrequentSection = computed(() =>
   currentGroupType.value === 'website'
   && !isFilteredView.value
+  && !multiSelectMode.value
   && frequentItems.value.length > 0,
 )
+const multiSelectMode = ref(false)
+const selectedItemIds = ref<number[]>([])
+const lastSelectedItemId = ref<number | null>(null)
+const batchBusy = ref(false)
+const batchEditShow = ref(false)
+const batchEditRows = ref<Array<{ id: number; title: string; url: string; description: string }>>([])
+const batchMoveShow = ref(false)
+const batchMoveTargetId = ref<number | null>(null)
+const batchMergeShow = ref(false)
+const batchMergeTargetId = ref<number | null>(null)
+const batchDeleteShow = ref(false)
+const batchDeleteCountdown = ref(3)
+let batchDeleteTimer: ReturnType<typeof setInterval> | null = null
+const selectedIdSet = computed(() => new Set(selectedItemIds.value))
+const selectedCount = computed(() => selectedItemIds.value.length)
+const allSelectableItems = computed<Panel.ItemInfo[]>(() => {
+  const out: Panel.ItemInfo[] = []
+  for (const group of filterItems.value) {
+    for (const item of group.items || []) {
+      if (item?.id)
+        out.push(item)
+    }
+  }
+  return out
+})
+const selectedItems = computed<Panel.ItemInfo[]>(() => {
+  const ids = selectedIdSet.value
+  return allSelectableItems.value.filter(it => it.id && ids.has(Number(it.id)))
+})
+const batchMoveGroupOptions = computed(() => {
+  const firstSelected = selectedItems.value[0]
+  const sourceGroupId = firstSelected ? Number(firstSelected.itemIconGroupId || 0) : 0
+  return items.value
+    .filter(g => g.id && Number(g.id) !== sourceGroupId)
+    .map(g => ({ id: Number(g.id), title: String(g.title || '') }))
+})
+
 let dragResetTimer: ReturnType<typeof setTimeout> | null = null
 let dragChosenActive = false
 let dragStartedDuringChoose = false
@@ -1471,6 +1510,15 @@ function openItemEditModal(item: Panel.ItemInfo) {
 }
 
 function handleItemAnchorClick(e: MouseEvent, itemGroupIndex: number, item: Panel.ItemInfo) {
+  if (multiSelectMode.value) {
+    e.preventDefault()
+    e.stopPropagation()
+    clearPendingItemClick()
+    cancelPendingSortableDrag()
+    if (item)
+      toggleItemSelection(item, e)
+    return
+  }
   const activeUrl = resolveItemActiveUrl(item)
   // 允许 Ctrl/Cmd/Shift 组合点击走原生链接新标签页打开（仅当不是拖拽态且 URL 合法时）
   if ((e.metaKey || e.ctrlKey || e.shiftKey) && !isDragging.value && Date.now() >= suppressClickUntil && getSafeItemHref(activeUrl)) {
@@ -1511,6 +1559,8 @@ function handleItemAnchorClick(e: MouseEvent, itemGroupIndex: number, item: Pane
 }
 
 function handleItemAnchorDblClick(e: MouseEvent, item: Panel.ItemInfo) {
+  if (multiSelectMode.value)
+    return
   if (!isLoggedIn.value || isMobile.value)
     return
   e.preventDefault()
@@ -1532,6 +1582,265 @@ function handleItemKeydown(e: KeyboardEvent, itemGroupIndex: number, item: Panel
   }
 }
 
+function isItemSelected(itemId?: number) {
+  return Boolean(itemId && selectedIdSet.value.has(Number(itemId)))
+}
+
+function enterMultiSelect(group?: ItemGroup) {
+  if (!isLoggedIn.value || isFilteredView.value || currentGroupType.value !== 'website')
+    return
+  if (group && group.groupType === 'webpage')
+    return
+  clearPendingItemClick()
+  cancelPendingSortableDrag()
+  dropdownShow.value = false
+  multiSelectMode.value = true
+  selectedItemIds.value = []
+  lastSelectedItemId.value = null
+}
+
+function exitMultiSelect() {
+  closeBatchDelete()
+  multiSelectMode.value = false
+  selectedItemIds.value = []
+  lastSelectedItemId.value = null
+  batchEditShow.value = false
+  batchMoveShow.value = false
+  batchMergeShow.value = false
+}
+
+function clearBatchDeleteTimer() {
+  if (batchDeleteTimer) {
+    clearInterval(batchDeleteTimer)
+    batchDeleteTimer = null
+  }
+}
+
+function toggleItemSelection(item: Panel.ItemInfo, e?: MouseEvent | KeyboardEvent) {
+  if (!item?.id)
+    return
+  const id = Number(item.id)
+  const current = new Set(selectedItemIds.value)
+  if (e && 'shiftKey' in e && e.shiftKey && lastSelectedItemId.value != null) {
+    const list = allSelectableItems.value
+    const start = list.findIndex(it => Number(it.id) === lastSelectedItemId.value)
+    const end = list.findIndex(it => Number(it.id) === id)
+    if (start >= 0 && end >= 0) {
+      const [s, t] = start < end ? [start, end] : [end, start]
+      const range = list.slice(s, t + 1).map(it => Number(it.id))
+      const allIn = range.every(x => current.has(x))
+      for (const x of range) {
+        if (allIn)
+          current.delete(x)
+        else
+          current.add(x)
+      }
+      selectedItemIds.value = [...current]
+      return
+    }
+  }
+  if (current.has(id))
+    current.delete(id)
+  else
+    current.add(id)
+  selectedItemIds.value = [...current]
+  lastSelectedItemId.value = id
+}
+
+function selectAllVisibleItems() {
+  selectedItemIds.value = allSelectableItems.value.map(it => Number(it.id)).filter(Boolean)
+  lastSelectedItemId.value = null
+}
+
+function invertSelection() {
+  const cur = new Set(selectedItemIds.value)
+  selectedItemIds.value = allSelectableItems.value
+    .map(it => Number(it.id))
+    .filter(id => id && !cur.has(id))
+  lastSelectedItemId.value = null
+}
+
+function openBatchDelete() {
+  if (!selectedCount.value)
+    return
+  clearBatchDeleteTimer()
+  batchDeleteShow.value = true
+  batchDeleteCountdown.value = 3
+  batchDeleteTimer = setInterval(() => {
+    if (batchDeleteCountdown.value > 1)
+      batchDeleteCountdown.value -= 1
+    else {
+      batchDeleteCountdown.value = 0
+      clearBatchDeleteTimer()
+    }
+  }, 1000)
+}
+
+function closeBatchDelete() {
+  clearBatchDeleteTimer()
+  batchDeleteShow.value = false
+  batchDeleteCountdown.value = 3
+}
+
+async function confirmBatchDelete() {
+  if (batchDeleteCountdown.value > 0 || batchBusy.value || !selectedCount.value)
+    return
+  const ids = [...selectedItemIds.value]
+  batchBusy.value = true
+  try {
+    const res = await deletes<Common.ListResponse<unknown>>(ids)
+    if (res.code === 0) {
+      ms.success(t('panelHome.batchDeleted', { count: ids.length }))
+      closeBatchDelete()
+      exitMultiSelect()
+      await getList()
+    }
+  }
+  catch (e) {
+    ms.error(t('common.operationFailed'))
+  }
+  finally {
+    batchBusy.value = false
+  }
+}
+
+function openBatchEdit() {
+  if (!selectedCount.value)
+    return
+  batchEditRows.value = selectedItems.value.map(it => ({
+    id: Number(it.id),
+    title: String(it.title || ''),
+    url: String(it.url || ''),
+    description: String(it.description || ''),
+  }))
+  batchEditShow.value = true
+}
+
+async function submitBatchEdit() {
+  if (batchBusy.value)
+    return
+  const rows = batchEditRows.value
+  for (const row of rows) {
+    if (!row.title.trim() || !row.url.trim()) {
+      ms.warning(t('panelHome.batchEditEmpty'))
+      return
+    }
+    if (!/^https?:\/\//i.test(row.url.trim())) {
+      ms.warning(t('panelHome.batchEditInvalidUrl'))
+      return
+    }
+  }
+  batchBusy.value = true
+  try {
+    const res = await batchEditItems<Common.ListResponse<unknown>>(rows.map(r => ({
+      id: r.id,
+      title: r.title.trim(),
+      url: r.url.trim(),
+      description: r.description.trim(),
+    })))
+    if (res.code === 0) {
+      ms.success(t('panelHome.batchEdited', { count: rows.length }))
+      batchEditShow.value = false
+      exitMultiSelect()
+      await getList()
+    }
+  }
+  catch (e) {
+    ms.error(t('common.operationFailed'))
+  }
+  finally {
+    batchBusy.value = false
+  }
+}
+
+function openBatchMove() {
+  if (!selectedCount.value || !batchMoveGroupOptions.value.length) {
+    if (selectedCount.value && !batchMoveGroupOptions.value.length)
+      ms.warning(t('panelHome.batchMoveNoGroup'))
+    return
+  }
+  batchMoveTargetId.value = batchMoveGroupOptions.value[0].id
+  batchMoveShow.value = true
+}
+
+async function submitBatchMove() {
+  if (batchBusy.value || !batchMoveTargetId.value)
+    return
+  const ids = [...selectedItemIds.value]
+  batchBusy.value = true
+  try {
+    const res = await batchMoveItems<Common.ListResponse<unknown>>(ids, batchMoveTargetId.value)
+    if (res.code === 0) {
+      ms.success(t('panelHome.batchMoved', { count: ids.length }))
+      batchMoveShow.value = false
+      exitMultiSelect()
+      await getList()
+    }
+  }
+  catch (e) {
+    ms.error(t('common.operationFailed'))
+  }
+  finally {
+    batchBusy.value = false
+  }
+}
+
+function openBatchMerge() {
+  if (selectedCount.value < 2)
+    return
+  batchMergeTargetId.value = selectedItems.value.length ? Number(selectedItems.value[0].id) : null
+  batchMergeShow.value = true
+}
+
+async function submitBatchMerge() {
+  if (batchBusy.value || !batchMergeTargetId.value)
+    return
+  const ids = [...selectedItemIds.value]
+  const targetId = batchMergeTargetId.value
+  const targetTitle = selectedItems.value.find(it => Number(it.id) === targetId)?.title || ''
+  batchBusy.value = true
+  try {
+    const res = await batchMergeItems<Common.ListResponse<unknown>>(ids, targetId)
+    if (res.code === 0) {
+      ms.success(t('panelHome.batchMerged', { count: ids.length - 1, title: targetTitle }))
+      batchMergeShow.value = false
+      exitMultiSelect()
+      await getList()
+    }
+  }
+  catch (e) {
+    ms.error(t('common.operationFailed'))
+  }
+  finally {
+    batchBusy.value = false
+  }
+}
+
+function handleBatchKeydown(e: KeyboardEvent) {
+  if (!multiSelectMode.value)
+    return
+  const target = e.target as HTMLElement | null
+  const tag = target?.tagName?.toLowerCase()
+  const editing = tag === 'input' || tag === 'textarea' || target?.isContentEditable
+  if (e.key === 'Escape') {
+    if (batchDeleteShow.value || batchEditShow.value || batchMoveShow.value || batchMergeShow.value)
+      return
+    e.preventDefault()
+    exitMultiSelect()
+    return
+  }
+  if (editing)
+    return
+  if ((e.key === 'Delete' || e.key === 'Backspace') && selectedCount.value > 0) {
+    e.preventDefault()
+    openBatchDelete()
+  }
+  else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'a') {
+    e.preventDefault()
+    selectAllVisibleItems()
+  }
+}
+
 function recordItemVisit(item?: Panel.ItemInfo | null) {
   if (!item || !item.id)
     return
@@ -1542,6 +1851,8 @@ function recordItemVisit(item?: Panel.ItemInfo | null) {
 }
 
 function handleItemClick(_itemGroupIndex: number, item: Panel.ItemInfo) {
+  if (multiSelectMode.value)
+    return
   if (dropdownShow.value) {
     dropdownShow.value = false
     return
@@ -2964,6 +3275,7 @@ onMounted(() => {
   document.addEventListener('pointerup', handleDocumentPointerUpCapture, { capture: true, passive: true })
   document.addEventListener('pointercancel', handleDocumentPointerUpCapture, { capture: true, passive: true })
   document.addEventListener('click', handleDocumentClickCapture, true)
+  window.addEventListener('keydown', handleBatchKeydown)
   if (typeof ResizeObserver !== 'undefined' && mainContentRef.value) {
     mainResizeObserver = new ResizeObserver(() => {
       handleWindowResize()
@@ -2994,6 +3306,8 @@ onUnmounted(() => {
   clearPendingGroupTitleClick()
   clearPendingItemClick()
   cancelPendingSortableDrag()
+  clearBatchDeleteTimer()
+  window.removeEventListener('keydown', handleBatchKeydown)
   window.removeEventListener('resize', handleWindowResize)
   window.removeEventListener('blur', handleWindowBlur)
   document.removeEventListener('visibilitychange', handleDocumentVisibilityChange)
@@ -3739,6 +4053,35 @@ onUnmounted(() => {
             </Transition>
           </div>
 
+          <!-- 批量操作工具栏 -->
+          <div v-if="multiSelectMode" class="sp-batch-toolbar" role="toolbar" :aria-label="$t('panelHome.multiSelect')">
+            <span class="sp-batch-count">{{ $t('panelHome.multiSelected', { count: selectedCount }) }}</span>
+            <div class="sp-batch-actions">
+              <button type="button" class="sp-batch-btn" :disabled="batchBusy" @click="selectAllVisibleItems">
+                {{ $t('panelHome.selectAll') }}
+              </button>
+              <button type="button" class="sp-batch-btn" :disabled="batchBusy" @click="invertSelection">
+                {{ $t('panelHome.invertSelection') }}
+              </button>
+              <button type="button" class="sp-batch-btn" :disabled="batchBusy" @click="exitMultiSelect">
+                {{ $t('panelHome.cancelSelection') }}
+              </button>
+              <span class="sp-batch-divider" aria-hidden="true" />
+              <button type="button" class="sp-batch-btn" :disabled="!selectedCount || batchBusy" @click="openBatchEdit">
+                {{ $t('panelHome.batchEdit') }}
+              </button>
+              <button type="button" class="sp-batch-btn" :disabled="!selectedCount || batchBusy" @click="openBatchMove">
+                {{ $t('panelHome.batchMove') }}
+              </button>
+              <button type="button" class="sp-batch-btn" :disabled="selectedCount < 2 || batchBusy" @click="openBatchMerge">
+                {{ $t('panelHome.batchMerge') }}
+              </button>
+              <button type="button" class="sp-batch-btn is-danger" :disabled="!selectedCount || batchBusy" @click="openBatchDelete">
+                {{ $t('panelHome.batchDelete') }}
+              </button>
+            </div>
+          </div>
+
           <!-- 骨架加载态（按当前页签与图标样式复用实际布局结构） -->
           <div
             v-if="isLoading && filterItems.length === 0"
@@ -3962,7 +4305,7 @@ onUnmounted(() => {
             ghost-class="sp-group-drag-ghost"
             chosen-class="sp-group-drag-chosen"
             drag-class="sp-group-drag-active"
-            :disabled="!canDragGroups"
+            :disabled="!canDragGroups || multiSelectMode"
             @start="handleGroupDragStart"
             @end="handleGroupDragEnd"
             @update="handleGroupDragUpdate"
@@ -4048,6 +4391,18 @@ onUnmounted(() => {
                     class="sp-group-hover-actions"
                     :class="{ 'is-visible': isMobile || editingGroupId === itemGroup.id }"
                   >
+                    <button
+                      v-if="itemGroup.groupType !== 'webpage'"
+                      type="button"
+                      class="sp-group-action-btn"
+                      :disabled="editingGroupId === itemGroup.id || batchBusy"
+                      :title="t('panelHome.multiSelect')"
+                      :aria-label="t('panelHome.multiSelect')"
+                      @mousedown="editingGroupId === itemGroup.id && ($event.preventDefault(), $event.stopPropagation())"
+                      @click.stop="enterMultiSelect(itemGroup)"
+                    >
+                      <SvgIcon icon="lucide:list-checks" class="text-[14px]" />
+                    </button>
                     <button
                       type="button"
                       class="sp-group-action-btn"
@@ -4245,7 +4600,7 @@ onUnmounted(() => {
                           class="sp-icon-info-grid"
                           :class="itemGroup.items.length === 0 && isDragging ? 'is-empty-dropzone' : ''"
                           :style="iconGridGapStyle"
-                          :disabled="!isLoggedIn || isFilteredView || isMobile || isSavingSort"
+                          :disabled="!isLoggedIn || isFilteredView || isMobile || isSavingSort || multiSelectMode"
                           @choose="handleDragChoose"
                           @unchoose="handleDragUnchoose"
                           @start="handleDragStart"
@@ -4261,6 +4616,7 @@ onUnmounted(() => {
                             draggable="false"
                             :aria-label="item.title"
                             class="sp-item-focus-target sp-item-anchor"
+                            :class="{ 'is-multi-select': multiSelectMode, 'is-selected': isItemSelected(item.id) }"
                             @click="(e) => handleItemAnchorClick(e, itemGroupIndex, item)"
                             @dblclick="(e) => handleItemAnchorDblClick(e, item)"
                             @keydown="(e) => handleItemKeydown(e, itemGroupIndex, item)"
@@ -4270,6 +4626,9 @@ onUnmounted(() => {
                             @touchend="handleItemTouchEnd"
                             @touchcancel="handleItemTouchEnd"
                           >
+                            <span v-if="multiSelectMode" class="sp-multi-check" :class="{ 'is-selected': isItemSelected(item.id) }" aria-hidden="true">
+                              <SvgIcon v-if="isItemSelected(item.id)" icon="lucide:check" class="text-[12px]" />
+                            </span>
                             <AppIcon
                               class="cursor-pointer"
                               :item-info="item"
@@ -4317,7 +4676,7 @@ onUnmounted(() => {
                           class="sp-icon-compact-grid"
                           :class="itemGroup.items.length === 0 && isDragging ? 'is-empty-dropzone' : ''"
                           :style="iconGridGapStyle"
-                          :disabled="!isLoggedIn || isFilteredView || isMobile || isSavingSort"
+                          :disabled="!isLoggedIn || isFilteredView || isMobile || isSavingSort || multiSelectMode"
                           @choose="handleDragChoose"
                           @unchoose="handleDragUnchoose"
                           @start="handleDragStart"
@@ -4333,6 +4692,7 @@ onUnmounted(() => {
                             draggable="false"
                             :aria-label="item.title"
                             class="sp-item-focus-target sp-item-anchor"
+                            :class="{ 'is-multi-select': multiSelectMode, 'is-selected': isItemSelected(item.id) }"
                             @click="(e) => handleItemAnchorClick(e, itemGroupIndex, item)"
                             @dblclick="(e) => handleItemAnchorDblClick(e, item)"
                             @keydown="(e) => handleItemKeydown(e, itemGroupIndex, item)"
@@ -4342,6 +4702,9 @@ onUnmounted(() => {
                             @touchend="handleItemTouchEnd"
                             @touchcancel="handleItemTouchEnd"
                           >
+                            <span v-if="multiSelectMode" class="sp-multi-check" :class="{ 'is-selected': isItemSelected(item.id) }" aria-hidden="true">
+                              <SvgIcon v-if="isItemSelected(item.id)" icon="lucide:check" class="text-[12px]" />
+                            </span>
                             <AppIcon
                               class="cursor-pointer"
                               :item-info="item"
@@ -4482,6 +4845,126 @@ onUnmounted(() => {
         />
       </div>
     </NModal>
+
+    <!-- 批量删除确认（3 秒防误删倒计时） -->
+    <NModal
+      :show="batchDeleteShow"
+      :mask-closable="false"
+      preset="card"
+      role="dialog"
+      aria-modal="true"
+      style="width: min(420px, 92vw);"
+      :title="$t('panelHome.batchDeleteTitle')"
+      @update:show="(v: boolean) => { if (!v) closeBatchDelete() }"
+    >
+      <p class="sp-batch-modal-text">{{ $t('panelHome.batchDeleteConfirm', { count: selectedCount }) }}</p>
+      <template #footer>
+        <div class="sp-batch-modal-actions">
+          <button type="button" class="sp-batch-modal-btn" :disabled="batchBusy" @click="closeBatchDelete">
+            {{ $t('panelHome.batchCancel') }}
+          </button>
+          <button
+            type="button"
+            class="sp-batch-modal-btn is-danger"
+            :disabled="batchDeleteCountdown > 0 || batchBusy"
+            @click="confirmBatchDelete"
+          >
+            {{ batchDeleteCountdown > 0 ? $t('panelHome.batchDeleteWait', { seconds: batchDeleteCountdown }) : $t('panelHome.batchConfirm') }}
+          </button>
+        </div>
+      </template>
+    </NModal>
+
+    <!-- 批量移动 -->
+    <NModal
+      :show="batchMoveShow"
+      :mask-closable="false"
+      preset="card"
+      role="dialog"
+      aria-modal="true"
+      style="width: min(440px, 92vw);"
+      :title="$t('panelHome.batchMoveTitle')"
+      @update:show="(v: boolean) => { if (!v) batchMoveShow = false }"
+    >
+      <div class="sp-batch-option-list">
+        <label v-for="opt in batchMoveGroupOptions" :key="opt.id" class="sp-batch-option">
+          <input v-model="batchMoveTargetId" type="radio" :value="opt.id">
+          <span>{{ opt.title }}</span>
+        </label>
+      </div>
+      <template #footer>
+        <div class="sp-batch-modal-actions">
+          <button type="button" class="sp-batch-modal-btn" :disabled="batchBusy" @click="batchMoveShow = false">
+            {{ $t('panelHome.batchCancel') }}
+          </button>
+          <button type="button" class="sp-batch-modal-btn is-primary" :disabled="batchBusy || !batchMoveTargetId" @click="submitBatchMove">
+            {{ batchBusy ? $t('panelHome.batchSaving') : $t('panelHome.batchConfirm') }}
+          </button>
+        </div>
+      </template>
+    </NModal>
+
+    <!-- 批量合并 -->
+    <NModal
+      :show="batchMergeShow"
+      :mask-closable="false"
+      preset="card"
+      role="dialog"
+      aria-modal="true"
+      style="width: min(480px, 92vw);"
+      :title="$t('panelHome.batchMergeTitle')"
+      @update:show="(v: boolean) => { if (!v) batchMergeShow = false }"
+    >
+      <p class="sp-batch-modal-text">{{ $t('panelHome.batchMergeHint') }}</p>
+      <div class="sp-batch-option-list">
+        <label v-for="item in selectedItems" :key="item.id" class="sp-batch-option">
+          <input v-model="batchMergeTargetId" type="radio" :value="Number(item.id)">
+          <span class="sp-batch-option-title">{{ item.title }}</span>
+          <span class="sp-batch-option-sub">{{ item.url }}</span>
+        </label>
+      </div>
+      <template #footer>
+        <div class="sp-batch-modal-actions">
+          <button type="button" class="sp-batch-modal-btn" :disabled="batchBusy" @click="batchMergeShow = false">
+            {{ $t('panelHome.batchCancel') }}
+          </button>
+          <button type="button" class="sp-batch-modal-btn is-primary" :disabled="batchBusy || !batchMergeTargetId" @click="submitBatchMerge">
+            {{ batchBusy ? $t('panelHome.batchSaving') : $t('panelHome.batchConfirm') }}
+          </button>
+        </div>
+      </template>
+    </NModal>
+
+    <!-- 批量修改 -->
+    <NModal
+      :show="batchEditShow"
+      :mask-closable="false"
+      preset="card"
+      role="dialog"
+      aria-modal="true"
+      style="width: min(760px, 94vw);"
+      :title="$t('panelHome.batchEditTitle')"
+      @update:show="(v: boolean) => { if (!v) batchEditShow = false }"
+    >
+      <div class="sp-batch-edit-list">
+        <div v-for="(row, index) in batchEditRows" :key="row.id" class="sp-batch-edit-row">
+          <span class="sp-batch-edit-index">{{ index + 1 }}</span>
+          <input v-model="row.title" class="sp-batch-input" type="text" maxlength="200" :placeholder="$t('iconItem.title')">
+          <input v-model="row.url" class="sp-batch-input" type="url" :placeholder="$t('iconItem.url')">
+          <input v-model="row.description" class="sp-batch-input" type="text" maxlength="1000" :placeholder="$t('iconItem.description')">
+        </div>
+      </div>
+      <template #footer>
+        <div class="sp-batch-modal-actions">
+          <button type="button" class="sp-batch-modal-btn" :disabled="batchBusy" @click="batchEditShow = false">
+            {{ $t('panelHome.batchCancel') }}
+          </button>
+          <button type="button" class="sp-batch-modal-btn is-primary" :disabled="batchBusy" @click="submitBatchEdit">
+            {{ batchBusy ? $t('panelHome.batchSaving') : $t('panelHome.batchConfirm') }}
+          </button>
+        </div>
+      </template>
+    </NModal>
   </div>
 </template>
 
@@ -4491,9 +4974,254 @@ onUnmounted(() => {
   width: 100%;
   height: 100%;
   overflow: hidden;
+  cursor: default;
   -webkit-touch-callout: none;
   background-color: var(--sp-canvas);
   color: var(--sp-ink);
+}
+
+/* 多选与批量操作 */
+.sp-batch-toolbar {
+  position: sticky;
+  top: 8px;
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 14px;
+  margin-bottom: 6px;
+  padding: 10px 14px;
+  border-radius: var(--sp-ui-radius);
+  border: 1px solid var(--sp-glass-border, rgba(255, 255, 255, 0.14));
+  background-color: var(--sp-surface);
+  box-shadow: var(--sp-shadow-md, 0 8px 24px rgba(0, 0, 0, 0.18));
+  backdrop-filter: var(--sp-glass-blur, blur(14px));
+  color: var(--sp-ink);
+  font-size: 13px;
+}
+
+.sp-batch-count {
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.sp-batch-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.sp-batch-divider {
+  display: inline-block;
+  width: 1px;
+  height: 16px;
+  margin: 0 2px;
+  background-color: var(--sp-border, rgba(128, 128, 128, 0.28));
+}
+
+.sp-batch-btn {
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 8px;
+  border: 1px solid var(--sp-border, rgba(128, 128, 128, 0.28));
+  background: transparent;
+  color: var(--sp-ink);
+  font-size: 12.5px;
+  cursor: pointer;
+  transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease;
+}
+
+.sp-batch-btn:hover:not(:disabled) {
+  background-color: var(--sp-hover-bg, rgba(128, 128, 128, 0.14));
+}
+
+.sp-batch-btn:disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
+}
+
+.sp-batch-btn.is-danger {
+  color: #dc2626;
+  border-color: rgba(220, 38, 38, 0.35);
+}
+
+.sp-batch-btn.is-danger:hover:not(:disabled) {
+  background-color: rgba(220, 38, 38, 0.1);
+}
+
+.sp-item-anchor.is-multi-select {
+  position: relative;
+  cursor: pointer;
+}
+
+.sp-item-anchor.is-multi-select.is-selected {
+  outline: 2px solid var(--sp-accent);
+  outline-offset: 2px;
+  border-radius: var(--sp-ui-radius);
+}
+
+.sp-item-anchor.is-multi-select > :deep(.cursor-pointer),
+.sp-item-anchor.is-multi-select > * {
+  pointer-events: none;
+}
+
+.sp-multi-check {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  z-index: 5;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  border: 1.5px solid rgba(255, 255, 255, 0.8);
+  background: rgba(15, 23, 42, 0.45);
+  color: #fff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.25);
+  pointer-events: none;
+}
+
+.sp-multi-check.is-selected {
+  background: var(--sp-accent);
+  border-color: var(--sp-accent);
+  color: #fff;
+}
+
+.sp-batch-modal-text {
+  margin: 0 0 10px;
+  font-size: 13.5px;
+  line-height: 1.65;
+  color: var(--sp-ink);
+}
+
+.sp-batch-option-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 46vh;
+  overflow-y: auto;
+  padding: 2px;
+}
+
+.sp-batch-option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--sp-border, rgba(128, 128, 128, 0.25));
+  cursor: pointer;
+  font-size: 13px;
+}
+
+.sp-batch-option-title {
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 42%;
+}
+
+.sp-batch-option-sub {
+  opacity: 0.62;
+  font-size: 12px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+  flex: 1;
+}
+
+.sp-batch-edit-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 56vh;
+  overflow-y: auto;
+  padding: 2px;
+}
+
+.sp-batch-edit-row {
+  display: grid;
+  grid-template-columns: 22px minmax(120px, 1.1fr) minmax(180px, 1.6fr) minmax(120px, 1.2fr);
+  gap: 6px;
+  align-items: center;
+}
+
+.sp-batch-edit-index {
+  font-size: 12px;
+  opacity: 0.55;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.sp-batch-input {
+  width: 100%;
+  height: 34px;
+  padding: 0 10px;
+  border-radius: 8px;
+  border: 1px solid var(--sp-border, rgba(128, 128, 128, 0.3));
+  background: var(--sp-input-bg, rgba(128, 128, 128, 0.08));
+  color: var(--sp-ink);
+  font-size: 13px;
+  outline: none;
+}
+
+.sp-batch-input:focus {
+  border-color: var(--sp-accent);
+}
+
+.sp-batch-modal-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.sp-batch-modal-btn {
+  height: 34px;
+  padding: 0 16px;
+  border-radius: 8px;
+  border: 1px solid var(--sp-border, rgba(128, 128, 128, 0.3));
+  background: transparent;
+  color: var(--sp-ink);
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.sp-batch-modal-btn:hover:not(:disabled) {
+  background: var(--sp-hover-bg, rgba(128, 128, 128, 0.12));
+}
+
+.sp-batch-modal-btn.is-primary {
+  background: var(--sp-accent);
+  border-color: var(--sp-accent);
+  color: var(--sp-on-accent, #fff);
+}
+
+.sp-batch-modal-btn.is-danger {
+  background: #dc2626;
+  border-color: #dc2626;
+  color: #fff;
+}
+
+.sp-batch-modal-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+@media (max-width: 640px) {
+  .sp-batch-edit-row {
+    grid-template-columns: 20px 1fr;
+    row-gap: 4px;
+  }
+  .sp-batch-edit-row .sp-batch-input {
+    grid-column: 2;
+  }
 }
 
 .sp-skip-link {

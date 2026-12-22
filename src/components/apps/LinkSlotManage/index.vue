@@ -503,7 +503,7 @@ onBeforeUnmount(() => {
   box-sizing: border-box;
 }
 
-:global(.dark) .sp-ls-slot-badge {
+html.dark .sp-ls-slot-badge {
   color: #0a0d12;
 }
 

@@ -181,6 +181,101 @@ function emitIcon(patch?: Partial<Panel.ItemIcon>) {
   emit('update:itemIcon', { ...localIcon.value })
 }
 
+function rgbToHex(r: number, g: number, b: number): string {
+  const toHex = (v: number) => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, '0')
+  return `#${toHex(r)}${toHex(g)}${toHex(b)}`
+}
+
+// 从当前图标图片采样主色（忽略透明与极暗/极亮像素），仅改背景色，不自动放大缩放
+async function handleExtractIconColor() {
+  const src = (localIcon.value.src || '').trim()
+  if (localIcon.value.itemType !== 2 || !src) {
+    ms.warning(t('iconItem.colorExtractFailed'))
+    return
+  }
+  try {
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const el = new Image()
+      if (/^https?:\/\//i.test(src) && !src.startsWith(window.location.origin))
+        el.crossOrigin = 'anonymous'
+      el.onload = () => resolve(el)
+      el.onerror = () => reject(new Error('image load failed'))
+      el.src = src
+    })
+    const canvas = document.createElement('canvas')
+    const size = 32
+    canvas.width = size
+    canvas.height = size
+    const ctx = canvas.getContext('2d')
+    if (!ctx)
+      throw new Error('canvas unavailable')
+    ctx.drawImage(img, 0, 0, size, size)
+    const data = ctx.getImageData(0, 0, size, size).data
+    let r = 0
+    let g = 0
+    let b = 0
+    let weight = 0
+    const buckets: Record<string, { count: number; r: number; g: number; b: number }> = {}
+    for (let i = 0; i < data.length; i += 4) {
+      const a = data[i + 3]
+      if (a < 96)
+        continue
+      const pr = data[i]
+      const pg = data[i + 1]
+      const pb = data[i + 2]
+      const max = Math.max(pr, pg, pb)
+      const min = Math.min(pr, pg, pb)
+      // 跳过近白/近黑背景色，优先取有彩度的前景色
+      if (max - min < 18 && (max > 235 || max < 24))
+        continue
+      const sat = (max - min) / 255
+      const w = (a / 255) * (0.25 + sat)
+      r += pr * w
+      g += pg * w
+      b += pb * w
+      weight += w
+      const key = `${pr >> 5}-${pg >> 5}-${pb >> 5}`
+      if (!buckets[key])
+        buckets[key] = { count: 0, r: 0, g: 0, b: 0 }
+      buckets[key].count += w
+      buckets[key].r += pr * w
+      buckets[key].g += pg * w
+      buckets[key].b += pb * w
+    }
+    if (weight <= 0)
+      throw new Error('no opaque color pixel')
+    // 取占比最高的色桶均值，比全图均值更接近真实主色
+    let top: { count: number; r: number; g: number; b: number } | null = null
+    for (const bucket of Object.values(buckets)) {
+      if (!top || bucket.count > top.count)
+        top = bucket
+    }
+    const cr = top ? top.r / Math.max(top.count, 0.0001) : r / weight
+    const cg = top ? top.g / Math.max(top.count, 0.0001) : g / weight
+    const cb = top ? top.b / Math.max(top.count, 0.0001) : b / weight
+    emitIcon({ backgroundColor: `${rgbToHex(cr, cg, cb)}26` })
+  }
+  catch {
+    ms.warning(t('iconItem.colorExtractFailed'))
+  }
+}
+
+async function handleEyedropper() {
+  const EyeDropperCtor = (window as unknown as { EyeDropper?: new () => { open: () => Promise<{ sRGBHex: string }> } }).EyeDropper
+  if (!EyeDropperCtor) {
+    ms.warning(t('iconItem.eyedropperUnsupported'))
+    return
+  }
+  try {
+    const result = await new EyeDropperCtor().open()
+    if (result?.sRGBHex)
+      emitIcon({ backgroundColor: result.sRGBHex })
+  }
+  catch {
+    // 用户取消取色不提示
+  }
+}
+
 async function loadUploadedIcons() {
   uploadedLoading.value = true
   try {
@@ -954,6 +1049,12 @@ onBeforeUnmount(() => {
               @update:value="(v: string) => emitIcon({ backgroundColor: v })"
             />
           </div>
+          <NButton size="tiny" quaternary :title="$t('iconItem.autoFillBg')" @click="handleExtractIconColor">
+            {{ $t('iconItem.autoFillBg') }}
+          </NButton>
+          <NButton size="tiny" quaternary :title="$t('iconItem.eyedropper')" @click="handleEyedropper">
+            {{ $t('iconItem.eyedropper') }}
+          </NButton>
           <NButton
             v-if="localIcon.backgroundColor !== defaultBg"
             size="tiny"

@@ -17,6 +17,9 @@ func InitItemIcon(router *gin.RouterGroup) {
 	{
 		r.POST("/panel/itemIcon/edit", itemIcon.Edit)
 		r.POST("/panel/itemIcon/deletes", itemIcon.Deletes)
+		r.POST("/panel/itemIcon/batchMove", itemIcon.BatchMove)
+		r.POST("/panel/itemIcon/batchEdit", itemIcon.BatchEdit)
+		r.POST("/panel/itemIcon/batchMerge", itemIcon.BatchMerge)
 		r.POST("/panel/itemIcon/saveSort", itemIcon.SaveSort)
 		r.POST("/panel/itemIcon/saveSortBatch", itemIcon.SaveSortBatch)
 		r.POST("/panel/itemIcon/addMultiple", itemIcon.AddMultiple)

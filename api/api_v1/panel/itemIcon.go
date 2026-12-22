@@ -603,6 +603,422 @@ func (a *ItemIcon) GetListWithGroups(c *gin.Context) {
 	apiReturn.SuccessListData(c, result, int64(len(result)))
 }
 
+type batchMoveRequest struct {
+	Ids             []uint `json:"ids"`
+	ItemIconGroupId uint   `json:"itemIconGroupId"`
+}
+
+// BatchMove 批量移动站点到指定分组（同一导航类型内，事务内校验归属）
+func (a *ItemIcon) BatchMove(c *gin.Context) {
+	req := batchMoveRequest{}
+	if err := c.ShouldBindBodyWith(&req, binding.JSON); err != nil {
+		apiReturn.ErrorParamFomat(c, err.Error())
+		return
+	}
+	ids := uniqueUintIds(req.Ids)
+	if len(ids) == 0 || len(ids) > maxSortItemsPerRequest {
+		apiReturn.ErrorParamFomat(c, fmt.Sprintf("ids must contain 1-%d unique items", maxSortItemsPerRequest))
+		return
+	}
+	if req.ItemIconGroupId == 0 {
+		apiReturn.ErrorParamFomat(c, "Group is mandatory")
+		return
+	}
+	userInfo, _ := base.GetCurrentUserInfo(c)
+	now := time.Now()
+
+	txErr := global.Db.Transaction(func(tx *gorm.DB) error {
+		var targetGroup models.ItemIconGroup
+		if err := tx.Where("id = ? AND user_id = ?", req.ItemIconGroupId, userInfo.ID).First(&targetGroup).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return errors.New("group no access")
+			}
+			return err
+		}
+		targetType := normalizeGroupType(targetGroup.GroupType)
+
+		var items []models.ItemIcon
+		if err := tx.Where("user_id = ? AND id IN ?", userInfo.ID, ids).Find(&items).Error; err != nil {
+			return err
+		}
+		if len(items) != len(ids) {
+			return errors.New("item not found")
+		}
+		sourceGroupIds := make([]uint, 0, len(items))
+		for _, it := range items {
+			sourceGroupIds = append(sourceGroupIds, uint(it.ItemIconGroupId))
+		}
+		sourceGroupIds = append(sourceGroupIds, targetGroup.ID)
+		var groups []models.ItemIconGroup
+		if err := tx.Where("user_id = ? AND id IN ?", userInfo.ID, sourceGroupIds).Find(&groups).Error; err != nil {
+			return err
+		}
+		typeMap := make(map[uint]string, len(groups))
+		for _, g := range groups {
+			typeMap[g.ID] = normalizeGroupType(g.GroupType)
+		}
+		for _, it := range items {
+			if typeMap[uint(it.ItemIconGroupId)] != targetType {
+				return errors.New("cannot move across navigation type")
+			}
+		}
+
+		var maxSort int
+		if err := tx.Model(&models.ItemIcon{}).
+			Where("user_id = ? AND item_icon_group_id = ?", userInfo.ID, targetGroup.ID).
+			Select("COALESCE(MAX(sort), 0)").Scan(&maxSort).Error; err != nil {
+			return err
+		}
+		for i, it := range items {
+			if err := tx.Model(&models.ItemIcon{}).
+				Where("id = ? AND user_id = ?", it.ID, userInfo.ID).
+				Updates(map[string]interface{}{
+					"item_icon_group_id": targetGroup.ID,
+					"sort":               maxSort + i + 1,
+					"updated_at":         now,
+				}).Error; err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if txErr != nil {
+		if txErr.Error() == "group no access" || txErr.Error() == "item not found" {
+			apiReturn.ErrorDataNotFound(c)
+			return
+		}
+		if txErr.Error() == "cannot move across navigation type" {
+			apiReturn.ErrorParamFomat(c, txErr.Error())
+			return
+		}
+		apiReturn.ErrorDatabase(c, txErr.Error())
+		return
+	}
+	apiReturn.SuccessData(c, gin.H{"moved": len(ids)})
+}
+
+type batchEditItemRequest struct {
+	ID          uint   `json:"id"`
+	Title       string `json:"title"`
+	Url         string `json:"url"`
+	Description string `json:"description"`
+}
+
+type batchEditRequest struct {
+	Items []batchEditItemRequest `json:"items"`
+}
+
+// BatchEdit 批量修改站点（名称/链接/描述），事务内校验归属与同分类重复链接
+func (a *ItemIcon) BatchEdit(c *gin.Context) {
+	req := batchEditRequest{}
+	if err := c.ShouldBindBodyWith(&req, binding.JSON); err != nil {
+		apiReturn.ErrorParamFomat(c, err.Error())
+		return
+	}
+	if len(req.Items) == 0 || len(req.Items) > maxSortItemsPerRequest {
+		apiReturn.ErrorParamFomat(c, "items is required")
+		return
+	}
+	userInfo, _ := base.GetCurrentUserInfo(c)
+	now := time.Now()
+
+	type preparedEdit struct {
+		id      uint
+		title   string
+		url     string
+		desc    string
+		groupId uint
+	}
+	prepared := make([]preparedEdit, 0, len(req.Items))
+	seenIds := map[uint]bool{}
+	for i, it := range req.Items {
+		if it.ID == 0 || seenIds[it.ID] {
+			apiReturn.ErrorParamFomat(c, fmt.Sprintf("Item #%d: invalid id", i+1))
+			return
+		}
+		seenIds[it.ID] = true
+		title := truncateRunes(strings.TrimSpace(it.Title), 200)
+		if title == "" {
+			apiReturn.ErrorParamFomat(c, fmt.Sprintf("Item #%d: title is required", i+1))
+			return
+		}
+		cleanURL, ok := sanitizeNavigationURL(it.Url)
+		if !ok || strings.TrimSpace(cleanURL) == "" {
+			apiReturn.ErrorParamFomat(c, fmt.Sprintf("Item #%d: URL scheme must be http or https", i+1))
+			return
+		}
+		prepared = append(prepared, preparedEdit{
+			id:    it.ID,
+			title: title,
+			url:   cleanURL,
+			desc:  truncateRunes(strings.TrimSpace(it.Description), 1000),
+		})
+	}
+
+	ids := make([]uint, 0, len(prepared))
+	for _, it := range prepared {
+		ids = append(ids, it.id)
+	}
+
+	txErr := global.Db.Transaction(func(tx *gorm.DB) error {
+		var items []models.ItemIcon
+		if err := tx.Where("user_id = ? AND id IN ?", userInfo.ID, ids).Find(&items).Error; err != nil {
+			return err
+		}
+		if len(items) != len(ids) {
+			return errors.New("item not found")
+		}
+		itemGroup := make(map[uint]uint, len(items))
+		itemType := make(map[uint]string, len(items))
+		for _, it := range items {
+			itemGroup[it.ID] = uint(it.ItemIconGroupId)
+		}
+		var groups []models.ItemIconGroup
+		if err := tx.Where("user_id = ?", userInfo.ID).Find(&groups).Error; err != nil {
+			return err
+		}
+		groupType := make(map[uint]string, len(groups))
+		for _, g := range groups {
+			groupType[g.ID] = normalizeGroupType(g.GroupType)
+		}
+		for id, gid := range itemGroup {
+			itemType[id] = groupType[gid]
+		}
+		// 同导航类型重复链接检查（纳入本次批量修改的预期结果）
+		var allItems []models.ItemIcon
+		if err := tx.Where("user_id = ?", userInfo.ID).Find(&allItems).Error; err != nil {
+			return err
+		}
+		urlOwner := map[string]uint{}
+		idx := make(map[uint]batchEditItemRequest, len(prepared))
+		for _, it := range prepared {
+			idx[it.id] = batchEditItemRequest{ID: it.id, Title: it.title, Url: it.url, Description: it.desc}
+		}
+		for _, ex := range allItems {
+			if ex.Url == "" {
+				continue
+			}
+			gt := itemType[ex.ID]
+			key := gt + "\x00" + normalizeURLKey(ex.Url)
+			if _, ok := idx[ex.ID]; ok {
+				continue
+			}
+			if prev, ok := urlOwner[key]; ok && prev != ex.ID {
+				continue
+			}
+			urlOwner[key] = ex.ID
+		}
+		for _, it := range prepared {
+			key := itemType[it.id] + "\x00" + normalizeURLKey(it.url)
+			if owner, ok := urlOwner[key]; ok && owner != it.id {
+				dupTitle := ""
+				for _, ex := range allItems {
+					if ex.ID == owner {
+						dupTitle = ex.Title
+						break
+					}
+				}
+				return fmt.Errorf("duplicate url: %s", dupTitle)
+			}
+			urlOwner[key] = it.id
+		}
+		for _, it := range prepared {
+			if err := tx.Model(&models.ItemIcon{}).
+				Where("id = ? AND user_id = ?", it.id, userInfo.ID).
+				Updates(map[string]interface{}{
+					"title":       it.title,
+					"url":         it.url,
+					"description": it.desc,
+					"updated_at":  now,
+				}).Error; err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if txErr != nil {
+		if txErr.Error() == "item not found" {
+			apiReturn.ErrorDataNotFound(c)
+			return
+		}
+		if strings.HasPrefix(txErr.Error(), "duplicate url:") {
+			apiReturn.Error(c, "已有重复链接：["+strings.TrimPrefix(txErr.Error(), "duplicate url: ")+"]，请修改！")
+			return
+		}
+		apiReturn.ErrorDatabase(c, txErr.Error())
+		return
+	}
+	apiReturn.SuccessData(c, gin.H{"updated": len(prepared)})
+}
+
+type batchMergeRequest struct {
+	Ids      []uint `json:"ids"`
+	TargetId uint   `json:"targetId"`
+}
+
+func normalizeURLKey(u string) string {
+	return strings.TrimRight(strings.ToLower(strings.TrimSpace(u)), "/")
+}
+
+func uniqueUintIds(raw []uint) []uint {
+	seen := make(map[uint]bool, len(raw))
+	out := make([]uint, 0, len(raw))
+	for _, id := range raw {
+		if id == 0 || seen[id] {
+			continue
+		}
+		seen[id] = true
+		out = append(out, id)
+	}
+	return out
+}
+
+// BatchMerge 把多个站点合并为一个（其余站点 URL 作为附加链接并入目标站点后移除）
+func (a *ItemIcon) BatchMerge(c *gin.Context) {
+	req := batchMergeRequest{}
+	if err := c.ShouldBindBodyWith(&req, binding.JSON); err != nil {
+		apiReturn.ErrorParamFomat(c, err.Error())
+		return
+	}
+	ids := uniqueUintIds(req.Ids)
+	if len(ids) < 2 || len(ids) > maxSortItemsPerRequest {
+		apiReturn.ErrorParamFomat(c, "At least 2 items are required to merge")
+		return
+	}
+	if req.TargetId == 0 {
+		apiReturn.ErrorParamFomat(c, "targetId is required")
+		return
+	}
+	containsTarget := false
+	for _, id := range ids {
+		if id == req.TargetId {
+			containsTarget = true
+			break
+		}
+	}
+	if !containsTarget {
+		apiReturn.ErrorParamFomat(c, "targetId must be one of ids")
+		return
+	}
+	userInfo, _ := base.GetCurrentUserInfo(c)
+	now := time.Now()
+
+	txErr := global.Db.Transaction(func(tx *gorm.DB) error {
+		var items []models.ItemIcon
+		if err := tx.Where("user_id = ? AND id IN ?", userInfo.ID, ids).Find(&items).Error; err != nil {
+			return err
+		}
+		if len(items) != len(ids) {
+			return errors.New("item not found")
+		}
+		groupIDs := make([]uint, 0, len(items))
+		byId := make(map[uint]models.ItemIcon, len(items))
+		for _, it := range items {
+			byId[it.ID] = it
+			groupIDs = append(groupIDs, uint(it.ItemIconGroupId))
+		}
+		var groups []models.ItemIconGroup
+		if err := tx.Where("user_id = ? AND id IN ?", userInfo.ID, groupIDs).Find(&groups).Error; err != nil {
+			return err
+		}
+		groupType := map[uint]string{}
+		for _, g := range groups {
+			groupType[g.ID] = normalizeGroupType(g.GroupType)
+		}
+		target, ok := byId[req.TargetId]
+		if !ok {
+			return errors.New("item not found")
+		}
+		targetType := groupType[uint(target.ItemIconGroupId)]
+		for _, it := range items {
+			if groupType[uint(it.ItemIconGroupId)] != targetType {
+				return errors.New("cannot merge across navigation type")
+			}
+		}
+
+		var extras []datatype.ItemExtraLink
+		if strings.TrimSpace(target.ExtraLinksJson) != "" {
+			_ = json.Unmarshal([]byte(target.ExtraLinksJson), &extras)
+		}
+		if len(extras) == 0 && strings.TrimSpace(target.LanUrl) != "" && strings.TrimSpace(target.LanUrl) != strings.TrimSpace(target.Url) {
+			extras = append(extras, datatype.ItemExtraLink{Title: "内网链接", Url: strings.TrimSpace(target.LanUrl)})
+		}
+		seen := map[string]bool{normalizeURLKey(target.Url): true}
+		for _, lk := range extras {
+			if k := normalizeURLKey(lk.Url); k != "" {
+				seen[k] = true
+			}
+		}
+		sourceIds := make([]uint, 0, len(ids)-1)
+		for _, id := range ids {
+			if id == req.TargetId {
+				continue
+			}
+			src := byId[id]
+			sourceIds = append(sourceIds, id)
+			candidates := make([]datatype.ItemExtraLink, 0, 4)
+			if strings.TrimSpace(src.Url) != "" {
+				candidates = append(candidates, datatype.ItemExtraLink{Title: src.Title, Url: strings.TrimSpace(src.Url)})
+			}
+			var srcExtras []datatype.ItemExtraLink
+			if strings.TrimSpace(src.ExtraLinksJson) != "" {
+				_ = json.Unmarshal([]byte(src.ExtraLinksJson), &srcExtras)
+			}
+			if len(srcExtras) == 0 && strings.TrimSpace(src.LanUrl) != "" && strings.TrimSpace(src.LanUrl) != strings.TrimSpace(src.Url) {
+				srcExtras = append(srcExtras, datatype.ItemExtraLink{Title: "内网链接", Url: strings.TrimSpace(src.LanUrl)})
+			}
+			candidates = append(candidates, srcExtras...)
+			for _, cnd := range candidates {
+				u := strings.TrimSpace(cnd.Url)
+				if u == "" {
+					continue
+				}
+				key := normalizeURLKey(u)
+				if seen[key] {
+					continue
+				}
+				if len(extras) >= datatype.MaxItemExtraLink {
+					return errors.New("extra links limit reached")
+				}
+				seen[key] = true
+				title := truncateRunes(strings.TrimSpace(cnd.Title), 100)
+				if title == "" {
+					title = truncateRunes(src.Title, 100)
+				}
+				extras = append(extras, datatype.ItemExtraLink{Title: title, Url: u})
+			}
+		}
+		extraBytes, err := json.Marshal(extras)
+		if err != nil {
+			return err
+		}
+		if err := tx.Model(&models.ItemIcon{}).
+			Where("id = ? AND user_id = ?", target.ID, userInfo.ID).
+			Updates(map[string]interface{}{
+				"extra_links_json": string(extraBytes),
+				"updated_at":       now,
+			}).Error; err != nil {
+			return err
+		}
+		if err := tx.Delete(&models.ItemIcon{}, "user_id = ? AND id IN ?", userInfo.ID, sourceIds).Error; err != nil {
+			return err
+		}
+		return nil
+	})
+	if txErr != nil {
+		switch txErr.Error() {
+		case "item not found":
+			apiReturn.ErrorDataNotFound(c)
+		case "cannot merge across navigation type", "extra links limit reached":
+			apiReturn.ErrorParamFomat(c, txErr.Error())
+		default:
+			apiReturn.ErrorDatabase(c, txErr.Error())
+		}
+		return
+	}
+	apiReturn.SuccessData(c, gin.H{"merged": len(ids) - 1, "targetId": req.TargetId})
+}
+
 type reportVisitRequest struct {
 	ID uint `json:"id"`
 }

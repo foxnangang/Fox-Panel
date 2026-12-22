@@ -12,6 +12,7 @@ import (
 	"sun-panel/lib/cmn"
 	"sun-panel/lib/cmn/systemSetting"
 	"sun-panel/models"
+	"net"
 	"sync"
 	"time"
 
@@ -36,6 +37,7 @@ const (
 	loginFailWindow       = 15 * time.Minute
 	loginMaxFailsPerIP    = 10
 	loginMaxFailsPerUser  = 20
+	loginMaxFailsPureIP   = 30
 	loginAttemptMapMaxCap = 4096
 )
 
@@ -45,13 +47,31 @@ type loginAttemptRecord struct {
 }
 
 var (
-	loginAttemptMu      sync.Mutex
-	loginAttemptMap     = make(map[string]loginAttemptRecord)
-	loginUserAttemptMap = make(map[string]loginAttemptRecord)
+	loginAttemptMu       sync.Mutex
+	loginAttemptMap      = make(map[string]loginAttemptRecord)
+	loginUserAttemptMap  = make(map[string]loginAttemptRecord)
+	loginPureIPAttemptMap = make(map[string]loginAttemptRecord)
 )
 
+// normalizePureIPKey 纯 IP 计数键：IPv6 按 /64 聚合，避免同一前缀轮换地址绕过限制
+func normalizePureIPKey(ip string) string {
+	raw := strings.TrimSpace(ip)
+	parsed := net.ParseIP(raw)
+	if parsed == nil {
+		return raw
+	}
+	if parsed.To4() != nil {
+		return parsed.To4().String()
+	}
+	masked := parsed.Mask(net.CIDRMask(64, 128))
+	if masked == nil {
+		return parsed.String()
+	}
+	return masked.String() + "/64"
+}
+
 func loginAttemptKey(ip, username string) string {
-	return strings.TrimSpace(ip) + "|" + strings.ToLower(strings.TrimSpace(username))
+	return normalizePureIPKey(ip) + "|" + strings.ToLower(strings.TrimSpace(username))
 }
 
 func loginUserKey(username string) string {
@@ -70,22 +90,33 @@ func isRecordRateLimited(m map[string]loginAttemptRecord, key string, limit int,
 	return rec.fails >= limit
 }
 
-func recordAttemptLocked(m map[string]loginAttemptRecord, key string, now time.Time) {
-	if len(m) > loginAttemptMapMaxCap {
+func recordAttemptLocked(m map[string]loginAttemptRecord, key string, now time.Time, limit int) {
+	if len(m) >= loginAttemptMapMaxCap {
 		for k, v := range m {
 			if now.After(v.windowEnd) {
 				delete(m, k)
 			}
 		}
-		if len(m) > loginAttemptMapMaxCap {
-			toDrop := len(m) - loginAttemptMapMaxCap/2
-			for k := range m {
-				delete(m, k)
-				toDrop--
-				if toDrop <= 0 {
-					break
+		for len(m) >= loginAttemptMapMaxCap {
+			var victim string
+			var victimEnd time.Time
+			for k, v := range m {
+				if k == key || v.fails >= limit {
+					continue
+				}
+				if victim == "" || v.windowEnd.Before(victimEnd) {
+					victim = k
+					victimEnd = v.windowEnd
 				}
 			}
+			if victim == "" {
+				// 全部条目仍在锁定窗口内：拒绝为新的键腾位置，不影响既有限流记录
+				if _, exists := m[key]; !exists {
+					return
+				}
+				break
+			}
+			delete(m, victim)
 		}
 	}
 	rec, ok := m[key]
@@ -97,23 +128,26 @@ func recordAttemptLocked(m map[string]loginAttemptRecord, key string, now time.T
 	m[key] = rec
 }
 
-func isLoginRateLimited(ipKey, userKey string, now time.Time) bool {
+func isLoginRateLimited(pureIPKey, ipKey, userKey string, now time.Time) bool {
 	loginAttemptMu.Lock()
 	defer loginAttemptMu.Unlock()
-	return isRecordRateLimited(loginAttemptMap, ipKey, loginMaxFailsPerIP, now) ||
+	return isRecordRateLimited(loginPureIPAttemptMap, pureIPKey, loginMaxFailsPureIP, now) ||
+		isRecordRateLimited(loginAttemptMap, ipKey, loginMaxFailsPerIP, now) ||
 		isRecordRateLimited(loginUserAttemptMap, userKey, loginMaxFailsPerUser, now)
 }
 
-func recordLoginFailure(ipKey, userKey string, now time.Time) {
+func recordLoginFailure(pureIPKey, ipKey, userKey string, now time.Time) {
 	loginAttemptMu.Lock()
 	defer loginAttemptMu.Unlock()
-	recordAttemptLocked(loginAttemptMap, ipKey, now)
-	recordAttemptLocked(loginUserAttemptMap, userKey, now)
+	recordAttemptLocked(loginPureIPAttemptMap, pureIPKey, now, loginMaxFailsPureIP)
+	recordAttemptLocked(loginAttemptMap, ipKey, now, loginMaxFailsPerIP)
+	recordAttemptLocked(loginUserAttemptMap, userKey, now, loginMaxFailsPerUser)
 }
 
-func clearLoginFailure(ipKey, userKey string) {
+func clearLoginFailure(pureIPKey, ipKey, userKey string) {
 	loginAttemptMu.Lock()
 	defer loginAttemptMu.Unlock()
+	delete(loginPureIPAttemptMap, pureIPKey)
 	delete(loginAttemptMap, ipKey)
 	delete(loginUserAttemptMap, userKey)
 }
@@ -163,10 +197,11 @@ func (l LoginApi) Login(c *gin.Context) {
 	}
 
 	param.Username = strings.TrimSpace(param.Username)
+	pureIPKey := normalizePureIPKey(c.ClientIP())
 	ipKey := loginAttemptKey(c.ClientIP(), param.Username)
 	uKey := loginUserKey(param.Username)
 	now := time.Now()
-	if isLoginRateLimited(ipKey, uKey, now) {
+	if isLoginRateLimited(pureIPKey, ipKey, uKey, now) {
 		apiReturn.Error(c, "登录失败次数过多，请 15 分钟后再试")
 		return
 	}
@@ -175,7 +210,7 @@ func (l LoginApi) Login(c *gin.Context) {
 	info, err := mUser.GetUserInfoByUsername(param.Username)
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
-			recordLoginFailure(ipKey, uKey, now)
+			recordLoginFailure(pureIPKey, ipKey, uKey, now)
 			apiReturn.ErrorByCode(c, 1003)
 			return
 		}
@@ -188,7 +223,7 @@ func (l LoginApi) Login(c *gin.Context) {
 
 	matched, needsUpgrade := cmn.VerifyPassword(info.Password, param.Password)
 	if !matched {
-		recordLoginFailure(ipKey, uKey, now)
+		recordLoginFailure(pureIPKey, ipKey, uKey, now)
 		apiReturn.ErrorByCode(c, 1003)
 		return
 	}
@@ -199,7 +234,7 @@ func (l LoginApi) Login(c *gin.Context) {
 		return
 	}
 
-	clearLoginFailure(ipKey, uKey)
+	clearLoginFailure(pureIPKey, ipKey, uKey)
 
 	// 兼容存量 MD5 账号：校验通过后在后端平滑重哈希升级为加盐 bcrypt
 	if needsUpgrade {

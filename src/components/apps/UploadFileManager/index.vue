@@ -680,22 +680,22 @@ onMounted(() => {
   outline-offset: 1px;
 }
 
-:global(.dark) .sp-fm-batch-delete-btn {
+html.dark .sp-fm-batch-delete-btn {
   background-color: rgba(248, 113, 113, 0.14);
   color: #f87171;
 }
 
-:global(.dark) .sp-fm-batch-delete-btn:hover:not(:disabled) {
+html.dark .sp-fm-batch-delete-btn:hover:not(:disabled) {
   background-color: rgba(248, 113, 113, 0.22);
   color: #fca5a5;
 }
 
-:global(.dark) .sp-fm-batch-delete-btn:active:not(:disabled) {
+html.dark .sp-fm-batch-delete-btn:active:not(:disabled) {
   background-color: rgba(248, 113, 113, 0.28);
   color: #f87171;
 }
 
-:global(.dark) .sp-fm-batch-delete-btn:focus-visible {
+html.dark .sp-fm-batch-delete-btn:focus-visible {
   outline-color: #f87171;
 }
 

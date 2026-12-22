@@ -227,3 +227,31 @@ export function reportItemVisit<T>(id: number) {
     data: { id },
   })
 }
+
+export function batchMoveItems<T>(ids: number[], itemIconGroupId: number) {
+  return post<T>({
+    url: '/panel/itemIcon/batchMove',
+    data: { ids, itemIconGroupId },
+  })
+}
+
+export interface BatchEditItemPayload {
+  id: number
+  title: string
+  url: string
+  description: string
+}
+
+export function batchEditItems<T>(items: BatchEditItemPayload[]) {
+  return post<T>({
+    url: '/panel/itemIcon/batchEdit',
+    data: { items },
+  })
+}
+
+export function batchMergeItems<T>(ids: number[], targetId: number) {
+  return post<T>({
+    url: '/panel/itemIcon/batchMerge',
+    data: { ids, targetId },
+  })
+}
