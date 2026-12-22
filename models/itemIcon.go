@@ -23,6 +23,8 @@ type ItemIcon struct {
 	Pinned          bool                      `gorm:"type:tinyint(1);default:0" json:"pinned"`
 	ItemIconGroupId int                       `gorm:"index" json:"itemIconGroupId"`
 	UserId          uint                      `gorm:"index" json:"userId"`
+	ClickCount      int                       `gorm:"type:int(11);default:0" json:"clickCount"`
+	LastClickAt     int64                     `gorm:"type:bigint;default:0" json:"lastClickAt"`
 	User            User                      `json:"user"`
 }
 

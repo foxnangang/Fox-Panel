@@ -22,6 +22,8 @@ declare namespace Panel {
         note?: string
         openMethod: number
         itemIconGroupId?: number
+        clickCount?: number
+        lastClickAt?: number
     }
 
     interface ItemIconGroup extends Common.InfoBase {

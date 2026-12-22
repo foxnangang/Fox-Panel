@@ -220,3 +220,10 @@ export function downloadSiteIcon(id: string) {
     data: { id },
   })
 }
+
+export function reportItemVisit<T>(id: number) {
+  return post<T>({
+    url: '/panel/itemIcon/reportVisit',
+    data: { id },
+  })
+}

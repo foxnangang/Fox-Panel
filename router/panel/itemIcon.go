@@ -49,5 +49,6 @@ func InitItemIcon(router *gin.RouterGroup) {
 	{
 		rPublic.POST("/panel/itemIcon/getListByGroupId", itemIcon.GetListByGroupId)
 		rPublic.POST("/panel/itemIcon/getListWithGroups", itemIcon.GetListWithGroups)
+		rPublic.POST("/panel/itemIcon/reportVisit", itemIcon.ReportVisit)
 	}
 }

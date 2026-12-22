@@ -7,7 +7,7 @@ import AppIcon from './components/AppIcon/index.vue'
 import { Clock, SearchBox } from '@/components/deskModule'
 import MusicPlayer from '@/components/deskModule/MusicPlayer/index.vue'
 import { SvgIcon } from '@/components/common'
-import { deletes, edit, getListWithGroups, saveSortBatch } from '@/api/panel/itemIcon'
+import { deletes, edit, getListWithGroups, reportItemVisit, saveSortBatch } from '@/api/panel/itemIcon'
 import { edit as editGroupApi, saveSort as saveGroupSortApi } from '@/api/panel/itemIconGroup'
 import { get as getAboutInfo } from '@/api/system/about'
 import { copyToClipboard, getAccountAvatarInitial, getAccountDisplayName, isImeComposing, isSafeNavigationUrl, logoutAccountSession, logoutAllAccountSessions, resetMobileViewportScale, sanitizeFooterHtml, setTitle, switchToSavedAccount, syncSavedAccountPoolSessions, toSafeCssUrl, updateLocalUserInfo } from '@/utils/cmn'
@@ -286,6 +286,42 @@ const draggableGroups = computed<ItemGroup[]>({
     filterItems.value = next
   },
 })
+const frequentCollapsed = ref(false)
+const FREQUENT_LIMIT = 12
+const frequentItems = computed<Panel.ItemInfo[]>(() => {
+  if (currentGroupType.value !== 'website')
+    return []
+  const seen = new Set<number>()
+  const all: Panel.ItemInfo[] = []
+  for (const group of items.value) {
+    for (const item of group.items || []) {
+      if (!item || !item.id || seen.has(Number(item.id)))
+        continue
+      if (Number(item.clickCount || 0) <= 0)
+        continue
+      seen.add(Number(item.id))
+      all.push(item)
+    }
+  }
+  // 最近访问优先，同时间按累计访问次数兜底（初始数据按历史热度错开时间，即前期呈现常用热度排序）
+  all.sort((a, b) => {
+    const la = Number(a.lastClickAt || 0)
+    const lb = Number(b.lastClickAt || 0)
+    if (lb !== la)
+      return lb - la
+    const ca = Number(a.clickCount || 0)
+    const cb = Number(b.clickCount || 0)
+    if (cb !== ca)
+      return cb - ca
+    return Number(a.id || 0) - Number(b.id || 0)
+  })
+  return all.slice(0, FREQUENT_LIMIT)
+})
+const showFrequentSection = computed(() =>
+  currentGroupType.value === 'website'
+  && !isFilteredView.value
+  && frequentItems.value.length > 0,
+)
 let dragResetTimer: ReturnType<typeof setTimeout> | null = null
 let dragChosenActive = false
 let dragStartedDuringChoose = false
@@ -1439,6 +1475,7 @@ function handleItemAnchorClick(e: MouseEvent, itemGroupIndex: number, item: Pane
   // 允许 Ctrl/Cmd/Shift 组合点击走原生链接新标签页打开（仅当不是拖拽态且 URL 合法时）
   if ((e.metaKey || e.ctrlKey || e.shiftKey) && !isDragging.value && Date.now() >= suppressClickUntil && getSafeItemHref(activeUrl)) {
     clearPendingItemClick()
+    recordItemVisit(item)
     return
   }
   e.preventDefault()
@@ -1495,6 +1532,15 @@ function handleItemKeydown(e: KeyboardEvent, itemGroupIndex: number, item: Panel
   }
 }
 
+function recordItemVisit(item?: Panel.ItemInfo | null) {
+  if (!item || !item.id)
+    return
+  item.clickCount = Number(item.clickCount || 0) + 1
+  item.lastClickAt = Date.now()
+  // 上报失败不影响正常跳转
+  reportItemVisit(Number(item.id)).catch(() => {})
+}
+
 function handleItemClick(_itemGroupIndex: number, item: Panel.ItemInfo) {
   if (dropdownShow.value) {
     dropdownShow.value = false
@@ -1503,7 +1549,32 @@ function handleItemClick(_itemGroupIndex: number, item: Panel.ItemInfo) {
   if (isDragging.value || Date.now() < suppressClickUntil || !item)
     return
 
+  recordItemVisit(item)
   openPage(item.openMethod, resolveItemActiveUrl(item), item.title)
+}
+
+function handleFrequentItemClick(e: MouseEvent, item: Panel.ItemInfo) {
+  const activeUrl = resolveItemActiveUrl(item)
+  if ((e.metaKey || e.ctrlKey || e.shiftKey) && getSafeItemHref(activeUrl)) {
+    recordItemVisit(item)
+    return
+  }
+  e.preventDefault()
+  if (!item)
+    return
+  recordItemVisit(item)
+  openPage(item.openMethod, activeUrl, item.title)
+}
+
+function handleFrequentItemKeydown(e: KeyboardEvent, item: Panel.ItemInfo) {
+  const activeUrl = resolveItemActiveUrl(item)
+  if (getSafeItemHref(activeUrl))
+    return
+  if (e.key === 'Enter' || e.key === ' ') {
+    e.preventDefault()
+    recordItemVisit(item)
+    openPage(item.openMethod, activeUrl, item.title)
+  }
 }
 
 function resolveItemActiveUrl(item?: Panel.ItemInfo | null): string {
@@ -2817,8 +2888,14 @@ function getGroupDotTop(groupId?: number) {
   return `${v}%`
 }
 
+function getFrequentSectionStyle() {
+  return { marginTop: `${panelState.panelConfig.tabsToFirstGroupGapPx ?? 35}px` }
+}
+
 function getGroupSectionStyle(_group: unknown, groupIndex: number) {
-  const marginTop = `${groupIndex === 0 ? (panelState.panelConfig.tabsToFirstGroupGapPx ?? 35) : (panelState.panelConfig.groupToGroupGapPx ?? 35)}px`
+  const firstGap = panelState.panelConfig.tabsToFirstGroupGapPx ?? 35
+  const groupGap = panelState.panelConfig.groupToGroupGapPx ?? 35
+  const marginTop = `${groupIndex === 0 ? (showFrequentSection.value ? groupGap : firstGap) : groupGap}px`
   return { marginTop }
 }
 
@@ -3744,10 +3821,127 @@ onUnmounted(() => {
             <span>{{ $t('panelHome.linkSlotNoMatch', { name: currentNetworkLabel }) }}</span>
           </div>
 
-          <!-- 分组列表（支持拖拽手柄排序、悬停行显改名/+、行内改名与整行展开/收缩） -->
-          <VueDraggable
-            v-else
-            v-model="draggableGroups"
+          <template v-else>
+            <!-- 我常用（按最近访问排序，点击即更新） -->
+            <section
+              v-if="showFrequentSection"
+              class="sp-group-section sp-frequent-section"
+              :style="getFrequentSectionStyle()"
+            >
+              <div
+                class="sp-group-header sp-frequent-header"
+                :class="{ 'is-collapsed': frequentCollapsed }"
+                :title="$t('panelHome.frequentSortHint')"
+                @click="frequentCollapsed = !frequentCollapsed"
+              >
+                <div class="sp-group-title-wrap">
+                  <div class="sp-group-title-trigger">
+                    <span class="sp-frequent-star" aria-hidden="true">
+                      <SvgIcon icon="lucide:star" class="text-[15px]" />
+                    </span>
+                    <h2 class="sp-group-title">
+                      {{ $t('panelHome.frequentTitle') }}
+                    </h2>
+                  </div>
+                  <span class="sp-group-count font-mono-tabular">
+                    {{ frequentItems.length }}
+                  </span>
+                </div>
+
+                <button
+                  type="button"
+                  class="sp-group-collapse-btn"
+                  :class="{ 'is-collapsed': frequentCollapsed }"
+                  :aria-expanded="!frequentCollapsed"
+                  :aria-label="frequentCollapsed ? $t('panelHome.frequentExpand') : $t('panelHome.frequentCollapse')"
+                  @click.stop="frequentCollapsed = !frequentCollapsed"
+                >
+                  <svg
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="1.8"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    class="sp-group-collapse-icon"
+                    aria-hidden="true"
+                  >
+                    <path d="m18 15-6-6-6 6" />
+                  </svg>
+                </button>
+              </div>
+
+              <div v-show="!frequentCollapsed" class="sp-group-body">
+                <!-- 详情卡片风格 -->
+                <div
+                  v-if="panelState.panelConfig.iconStyle === PanelPanelConfigStyleEnum.info"
+                  class="sp-icon-info-grid"
+                  :style="iconGridGapStyle"
+                >
+                  <a
+                    v-for="item in frequentItems"
+                    :key="`frequent-${item.id}`"
+                    :href="getSafeItemHref(resolveItemActiveUrl(item))"
+                    :tabindex="getSafeItemHref(resolveItemActiveUrl(item)) ? undefined : 0"
+                    :target="item.openMethod === 2 ? '_blank' : undefined"
+                    :rel="item.openMethod === 2 ? 'noopener noreferrer' : undefined"
+                    draggable="false"
+                    :aria-label="item.title"
+                    class="sp-item-focus-target sp-item-anchor"
+                    @click="(e) => handleFrequentItemClick(e, item)"
+                    @keydown="(e) => handleFrequentItemKeydown(e, item)"
+                  >
+                    <AppIcon
+                      class="cursor-pointer"
+                      :item-info="item"
+                      :icon-text-color="panelState.panelConfig.iconTextColor"
+                      :icon-text-info-hide-description="panelState.panelConfig.iconTextInfoHideDescription || false"
+                      :icon-text-icon-hide-title="panelState.panelConfig.iconTextIconHideTitle || false"
+                      :clean-mode="isCleanMode"
+                      :eager="true"
+                      :card-style="PanelPanelConfigStyleEnum.info"
+                    />
+                  </a>
+                </div>
+
+                <!-- 极简小图标宫格风格 -->
+                <div
+                  v-else
+                  class="sp-icon-compact-grid"
+                  :style="iconGridGapStyle"
+                >
+                  <a
+                    v-for="item in frequentItems"
+                    :key="`frequent-${item.id}`"
+                    :href="getSafeItemHref(resolveItemActiveUrl(item))"
+                    :tabindex="getSafeItemHref(resolveItemActiveUrl(item)) ? undefined : 0"
+                    :target="item.openMethod === 2 ? '_blank' : undefined"
+                    :rel="item.openMethod === 2 ? 'noopener noreferrer' : undefined"
+                    draggable="false"
+                    :aria-label="item.title"
+                    class="sp-item-focus-target sp-item-anchor"
+                    @click="(e) => handleFrequentItemClick(e, item)"
+                    @keydown="(e) => handleFrequentItemKeydown(e, item)"
+                  >
+                    <AppIcon
+                      class="cursor-pointer"
+                      :item-info="item"
+                      :size="isMobile ? 64 : 60"
+                      :icon-text-color="panelState.panelConfig.iconTextColor"
+                      :icon-text-info-hide-description="panelState.panelConfig.iconTextInfoHideDescription || false"
+                      :icon-text-icon-hide-title="panelState.panelConfig.iconTextIconHideTitle || false"
+                      :clean-mode="isCleanMode"
+                      :eager="true"
+                      :card-style="PanelPanelConfigStyleEnum.icon"
+                    />
+                  </a>
+                </div>
+              </div>
+            </section>
+
+            <!-- 分组列表（支持拖拽手柄排序、悬停行显改名/+、行内改名与整行展开/收缩） -->
+            <VueDraggable
+              v-model="draggableGroups"
             tag="div"
             class="sp-group-list"
             :class="{ 'is-group-dragging': isGroupDragging }"
@@ -4178,7 +4372,8 @@ onUnmounted(() => {
                 </div>
               </Transition>
             </section>
-          </VueDraggable>
+            </VueDraggable>
+          </template>
         </main>
 
         <!-- 自定义页脚（经 XSS 净化） -->
@@ -4801,6 +4996,30 @@ onUnmounted(() => {
 /* 分组区块 */
 .sp-group-list {
   display: block;
+}
+
+/* 我常用（最近访问） */
+.sp-frequent-section {
+  position: relative;
+}
+
+.sp-frequent-header {
+  cursor: pointer;
+}
+
+.sp-frequent-star {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  color: var(--sp-accent);
+  opacity: 0.9;
+  flex-shrink: 0;
+}
+
+.sp-home.is-wallpaper-canvas .sp-frequent-star {
+  color: var(--sp-bg-text);
 }
 
 .sp-group-section {

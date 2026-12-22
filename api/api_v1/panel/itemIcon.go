@@ -603,6 +603,40 @@ func (a *ItemIcon) GetListWithGroups(c *gin.Context) {
 	apiReturn.SuccessListData(c, result, int64(len(result)))
 }
 
+type reportVisitRequest struct {
+	ID uint `json:"id"`
+}
+
+// ReportVisit 记录一次站点访问（首页「我常用」按最近访问排序用），公开访问与登录访问均可上报
+func (a *ItemIcon) ReportVisit(c *gin.Context) {
+	req := reportVisitRequest{}
+	if err := c.ShouldBindBodyWith(&req, binding.JSON); err != nil {
+		apiReturn.ErrorParamFomat(c, err.Error())
+		return
+	}
+	if req.ID == 0 {
+		apiReturn.ErrorParamFomat(c, "id is required")
+		return
+	}
+
+	nowMs := time.Now().UnixMilli()
+	result := global.Db.Model(&models.ItemIcon{}).
+		Where("id = ?", req.ID).
+		Updates(map[string]interface{}{
+			"click_count":   gorm.Expr("click_count + 1"),
+			"last_click_at": nowMs,
+		})
+	if result.Error != nil {
+		apiReturn.ErrorDatabase(c, result.Error.Error())
+		return
+	}
+
+	apiReturn.SuccessData(c, map[string]interface{}{
+		"id":        req.ID,
+		"visitedAt": nowMs,
+	})
+}
+
 func (a *ItemIcon) Deletes(c *gin.Context) {
 	req := commonApiStructs.RequestDeleteIds[uint]{}
 
