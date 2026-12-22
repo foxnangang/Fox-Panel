@@ -1816,6 +1816,16 @@ async function submitBatchMerge() {
   }
 }
 
+watch(currentGroupType, () => {
+  if (multiSelectMode.value)
+    exitMultiSelect()
+})
+
+watch(currentGroupType, () => {
+  if (multiSelectMode.value)
+    exitMultiSelect()
+})
+
 function handleBatchKeydown(e: KeyboardEvent) {
   if (!multiSelectMode.value)
     return
