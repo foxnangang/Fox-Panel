@@ -440,6 +440,97 @@ watch(folderModalFolder, (v) => {
     closeFolderModal()
 })
 
+// 文件夹磁贴：单击打开（桌面登录态延迟 220ms 以兼容双击改名），双击/铅笔改名
+const renamingFolderId = ref<number | null>(null)
+const renamingFolderTitle = ref('')
+let pendingFolderClick: { group: ItemGroup, folder: FolderGroup } | null = null
+let folderClickTimer: ReturnType<typeof setTimeout> | null = null
+
+function clearPendingFolderClick() {
+  if (folderClickTimer) {
+    clearTimeout(folderClickTimer)
+    folderClickTimer = null
+  }
+  pendingFolderClick = null
+}
+
+function handleFolderTileClick(_e: MouseEvent, group: ItemGroup, folder: FolderGroup) {
+  if (renamingFolderId.value === Number(folder.id))
+    return
+  if (!isLoggedIn.value || isMobile.value) {
+    openFolderModal(group, folder)
+    return
+  }
+  clearPendingFolderClick()
+  pendingFolderClick = { group, folder }
+  folderClickTimer = setTimeout(() => {
+    folderClickTimer = null
+    const pending = pendingFolderClick
+    pendingFolderClick = null
+    if (pending)
+      openFolderModal(pending.group, pending.folder)
+  }, DBLCLICK_DELAY_MS)
+}
+
+function handleFolderTileDblClick(_e: MouseEvent, group: ItemGroup, folder: FolderGroup) {
+  clearPendingFolderClick()
+  if (!isLoggedIn.value) {
+    openFolderModal(group, folder)
+    return
+  }
+  startRenameFolder(folder)
+}
+
+function handleFolderTileKeydown(group: ItemGroup, folder: FolderGroup) {
+  if (renamingFolderId.value === Number(folder.id))
+    return
+  openFolderModal(group, folder)
+}
+
+function startRenameFolder(folder: FolderGroup) {
+  if (!isLoggedIn.value)
+    return
+  clearPendingFolderClick()
+  renamingFolderId.value = Number(folder.id)
+  renamingFolderTitle.value = folder.title
+  nextTick(() => {
+    const input = document.querySelector<HTMLInputElement>('.sp-folder-rename-input')
+    if (input) {
+      input.focus()
+      input.select()
+    }
+  })
+}
+
+function cancelFolderRename() {
+  renamingFolderId.value = null
+  renamingFolderTitle.value = ''
+}
+
+async function submitFolderRename(folder: FolderGroup) {
+  const id = Number(folder.id)
+  if (renamingFolderId.value !== id)
+    return
+  const title = renamingFolderTitle.value.trim()
+  renamingFolderId.value = null
+  renamingFolderTitle.value = ''
+  if (!title || title === folder.title)
+    return
+  try {
+    const res = await saveFolder({ id, title })
+    if (res.code === 0) {
+      folder.title = title
+      ms.success(t('common.saveSuccess'))
+    }
+    else {
+      ms.error(res.msg || t('common.operationFailed'))
+    }
+  }
+  catch {
+    ms.error(t('common.operationFailed'))
+  }
+}
+
 function openFolderModal(group: ItemGroup, folder: FolderGroup) {
   folderModalGroupId.value = Number(group.id || 0)
   folderModalFolderId.value = Number(folder.id || 0)
@@ -451,6 +542,11 @@ function closeFolderModal() {
   folderModalGroupId.value = null
   folderModalFolderId.value = null
 }
+
+watch(currentGroupType, () => {
+  clearPendingFolderClick()
+  cancelFolderRename()
+})
 
 function handleFolderItemClick(e: MouseEvent, item: Panel.ItemInfo) {
   if (multiSelectMode.value) {
@@ -3707,6 +3803,7 @@ onUnmounted(() => {
   clearResetLongPressFlagTimer()
   clearPendingGroupTitleClick()
   clearPendingItemClick()
+  clearPendingFolderClick()
   cancelPendingSortableDrag()
   clearBatchDeleteTimer()
   window.removeEventListener('keydown', handleBatchKeydown)
@@ -5030,42 +5127,68 @@ onUnmounted(() => {
 
                   <!-- 网站导航分组：详情卡片 / 小图标宫格（长按 350ms 即可组内或跨组拖拽排序） -->
                   <div v-else>
-                    <!-- 二级文件夹（一层，点击弹层查看文件夹内站点） -->
-                    <div
-                      v-if="!isFilteredView && itemGroup.folders && itemGroup.folders.length"
-                      class="sp-folder-grid"
-                      :style="iconGridGapStyle"
-                    >
-                      <button
-                        v-for="folder in itemGroup.folders"
-                        :key="`folder-${folder.id}`"
-                        type="button"
-                        class="sp-folder-tile"
-                        :class="{ 'is-folder-stack-target': dragStackFolderId === Number(folder.id) }"
-                        :data-folder-id="folder.id"
-                        :data-folder-group-id="itemGroup.id"
-                        :title="`${folder.title}（${(folder.items || []).length}）`"
-                        :aria-label="`${$t('panelHome.folderOpen')}：${folder.title}`"
-                        @click.stop="openFolderModal(itemGroup, folder)"
-                      >
-                        <span class="sp-folder-mosaic" aria-hidden="true">
-                          <span v-for="n in 4" :key="n" class="sp-folder-cell">
-                            <ItemIcon
-                              v-if="(folder.items || [])[n - 1]"
-                              :item-icon="(folder.items || [])[n - 1]?.icon"
-                              :size="24"
-                              :eager="true"
-                            />
-                          </span>
-                        </span>
-                        <span class="sp-folder-name">{{ folder.title }}</span>
-                        <span class="sp-folder-count">{{ (folder.items || []).length }}</span>
-                      </button>
-                    </div>
-
                     <!-- 详情卡片 -->
                     <div v-if="panelState.panelConfig.iconStyle === PanelPanelConfigStyleEnum.info">
-                      <div v-if="itemGroup.items">
+                      <div class="sp-group-flow sp-icon-info-grid" :style="iconGridGapStyle">
+                        <div
+                          v-if="!isFilteredView && itemGroup.folders && itemGroup.folders.length"
+                          class="sp-folder-inline"
+                        >
+                          <div
+                            v-for="folder in itemGroup.folders"
+                            :key="`folder-info-${folder.id}`"
+                            class="sp-folder-tile"
+                            :class="{ 'is-folder-stack-target': dragStackFolderId === Number(folder.id), 'is-renaming': renamingFolderId === Number(folder.id) }"
+                            role="button"
+                            tabindex="0"
+                            :data-folder-id="folder.id"
+                            :data-folder-group-id="itemGroup.id"
+                            :title="isLoggedIn ? `${folder.title}（${(folder.items || []).length}）· 双击改名` : `${folder.title}（${(folder.items || []).length}）`"
+                            :aria-label="`${$t('panelHome.folderOpen')}：${folder.title}`"
+                            @click.stop="handleFolderTileClick($event, itemGroup, folder)"
+                            @dblclick.stop="handleFolderTileDblClick($event, itemGroup, folder)"
+                            @keydown.enter.prevent="handleFolderTileKeydown(itemGroup, folder)"
+                            @keydown.space.prevent="handleFolderTileKeydown(itemGroup, folder)"
+                          >
+                            <span class="sp-folder-mosaic" aria-hidden="true">
+                              <span v-for="n in 4" :key="n" class="sp-folder-cell">
+                                <ItemIcon
+                                  v-if="(folder.items || [])[n - 1]"
+                                  :item-icon="(folder.items || [])[n - 1]?.icon"
+                                  :size="24"
+                                  :eager="true"
+                                />
+                              </span>
+                            </span>
+                            <input
+                              v-if="renamingFolderId === Number(folder.id)"
+                              v-model="renamingFolderTitle"
+                              class="sp-folder-rename-input"
+                              type="text"
+                              maxlength="60"
+                              @click.stop
+                              @dblclick.stop
+                              @keydown.enter.prevent="submitFolderRename(folder)"
+                              @keydown.esc.prevent="cancelFolderRename"
+                              @blur="submitFolderRename(folder)"
+                            >
+                            <template v-else>
+                              <span class="sp-folder-name">{{ folder.title }}</span>
+                              <span class="sp-folder-count">{{ (folder.items || []).length }}</span>
+                            </template>
+                            <span
+                              v-if="isLoggedIn && renamingFolderId !== Number(folder.id)"
+                              class="sp-folder-edit-btn"
+                              role="button"
+                              :aria-label="$t('common.edit')"
+                              :title="$t('common.edit')"
+                              @click.stop="startRenameFolder(folder)"
+                            >
+                              <SvgIcon icon="lucide:square-pen" class="text-[11px]" />
+                            </span>
+                          </div>
+                        </div>
+                        <div v-if="itemGroup.items" class="sp-group-flow-inner">
                         <VueDraggable
                           v-model="itemGroup.items"
                           item-key="id"
@@ -5082,9 +5205,8 @@ onUnmounted(() => {
                           chosen-class="sp-drag-chosen"
                           drag-class="sp-drag-active"
                           :data-group-id="itemGroup.id"
-                          class="sp-icon-info-grid"
+                          class="sp-icon-info-grid sp-grid-contents"
                           :class="itemGroup.items.length === 0 && isDragging ? 'is-empty-dropzone' : ''"
-                          :style="iconGridGapStyle"
                           :disabled="!isLoggedIn || isFilteredView || isMobile || isSavingSort || multiSelectMode"
                           @choose="handleDragChoose"
                           @unchoose="handleDragUnchoose"
@@ -5138,12 +5260,72 @@ onUnmounted(() => {
                           <SvgIcon icon="lucide:plus" class="text-[18px]" />
                           <span>{{ t('common.add') }}</span>
                         </button>
+                        </div>
                       </div>
                     </div>
 
                     <!-- 极简小图标宫格 -->
                     <div v-else>
-                      <div v-if="itemGroup.items">
+                      <div class="sp-group-flow sp-icon-compact-grid" :style="iconGridGapStyle">
+                        <div
+                          v-if="!isFilteredView && itemGroup.folders && itemGroup.folders.length"
+                          class="sp-folder-inline"
+                        >
+                          <div
+                            v-for="folder in itemGroup.folders"
+                            :key="`folder-grid-${folder.id}`"
+                            class="sp-folder-tile"
+                            :class="{ 'is-folder-stack-target': dragStackFolderId === Number(folder.id), 'is-renaming': renamingFolderId === Number(folder.id) }"
+                            role="button"
+                            tabindex="0"
+                            :data-folder-id="folder.id"
+                            :data-folder-group-id="itemGroup.id"
+                            :title="isLoggedIn ? `${folder.title}（${(folder.items || []).length}）· 双击改名` : `${folder.title}（${(folder.items || []).length}）`"
+                            :aria-label="`${$t('panelHome.folderOpen')}：${folder.title}`"
+                            @click.stop="handleFolderTileClick($event, itemGroup, folder)"
+                            @dblclick.stop="handleFolderTileDblClick($event, itemGroup, folder)"
+                            @keydown.enter.prevent="handleFolderTileKeydown(itemGroup, folder)"
+                            @keydown.space.prevent="handleFolderTileKeydown(itemGroup, folder)"
+                          >
+                            <span class="sp-folder-mosaic" aria-hidden="true">
+                              <span v-for="n in 4" :key="n" class="sp-folder-cell">
+                                <ItemIcon
+                                  v-if="(folder.items || [])[n - 1]"
+                                  :item-icon="(folder.items || [])[n - 1]?.icon"
+                                  :size="24"
+                                  :eager="true"
+                                />
+                              </span>
+                            </span>
+                            <input
+                              v-if="renamingFolderId === Number(folder.id)"
+                              v-model="renamingFolderTitle"
+                              class="sp-folder-rename-input"
+                              type="text"
+                              maxlength="60"
+                              @click.stop
+                              @dblclick.stop
+                              @keydown.enter.prevent="submitFolderRename(folder)"
+                              @keydown.esc.prevent="cancelFolderRename"
+                              @blur="submitFolderRename(folder)"
+                            >
+                            <template v-else>
+                              <span class="sp-folder-name">{{ folder.title }}</span>
+                              <span class="sp-folder-count">{{ (folder.items || []).length }}</span>
+                            </template>
+                            <span
+                              v-if="isLoggedIn && renamingFolderId !== Number(folder.id)"
+                              class="sp-folder-edit-btn"
+                              role="button"
+                              :aria-label="$t('common.edit')"
+                              :title="$t('common.edit')"
+                              @click.stop="startRenameFolder(folder)"
+                            >
+                              <SvgIcon icon="lucide:square-pen" class="text-[11px]" />
+                            </span>
+                          </div>
+                        </div>
+                        <div v-if="itemGroup.items" class="sp-group-flow-inner">
                         <VueDraggable
                           v-model="itemGroup.items"
                           item-key="id"
@@ -5160,9 +5342,8 @@ onUnmounted(() => {
                           chosen-class="sp-drag-chosen"
                           drag-class="sp-drag-active"
                           :data-group-id="itemGroup.id"
-                          class="sp-icon-compact-grid"
+                          class="sp-icon-compact-grid sp-grid-contents"
                           :class="itemGroup.items.length === 0 && isDragging ? 'is-empty-dropzone' : ''"
-                          :style="iconGridGapStyle"
                           :disabled="!isLoggedIn || isFilteredView || isMobile || isSavingSort || multiSelectMode"
                           @choose="handleDragChoose"
                           @unchoose="handleDragUnchoose"
@@ -5218,6 +5399,7 @@ onUnmounted(() => {
                         >
                           <SvgIcon icon="lucide:plus" class="text-[20px]" />
                         </button>
+                        </div>
                       </div>
                     </div>
                   </div>
@@ -5816,21 +5998,21 @@ onUnmounted(() => {
   }
 }
 
-/* 二级文件夹 */
-.sp-folder-grid {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-start;
-  gap: 10px;
-  margin-bottom: 12px;
+/* 二级文件夹：磁贴并入站点网格流（display:contents 展平内层） */
+.sp-group-flow > .sp-folder-inline,
+.sp-group-flow > .sp-group-flow-inner,
+.sp-group-flow .sp-grid-contents {
+  display: contents;
 }
 
 .sp-folder-tile {
   position: relative;
-  display: inline-flex;
+  display: flex;
   flex-direction: column;
   align-items: center;
+  justify-content: flex-start;
   gap: 4px;
+  justify-self: center;
   width: 78px;
   padding: 4px 2px 2px;
   border: 1px solid transparent;
@@ -5838,6 +6020,7 @@ onUnmounted(() => {
   background: transparent;
   color: var(--sp-ink);
   cursor: pointer;
+  user-select: none;
   transition: background-color 140ms ease, border-color 140ms ease, transform 140ms ease;
 }
 
@@ -5902,6 +6085,64 @@ onUnmounted(() => {
   line-height: 1;
   opacity: 0.6;
   font-variant-numeric: tabular-nums;
+}
+
+.sp-folder-rename-input {
+  width: 72px;
+  height: 22px;
+  padding: 0 5px;
+  border-radius: 6px;
+  border: 1px solid var(--sp-accent);
+  background: var(--sp-surface, rgba(255, 255, 255, 0.9));
+  color: var(--sp-ink);
+  font-size: 12px;
+  text-align: center;
+  outline: none;
+}
+
+.sp-folder-edit-btn {
+  position: absolute;
+  top: 0;
+  right: 0;
+  z-index: 2;
+  width: 20px;
+  height: 20px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  background: var(--sp-surface, rgba(255, 255, 255, 0.92));
+  border: 1px solid var(--sp-border, rgba(128, 128, 128, 0.3));
+  color: var(--sp-ink);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 140ms ease;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.18);
+}
+
+.sp-folder-tile:hover .sp-folder-edit-btn,
+.sp-folder-tile:focus-within .sp-folder-edit-btn {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+/* 详情卡片风格下文件夹磁贴按卡片宽度横向排布 */
+.sp-group-flow.sp-icon-info-grid .sp-folder-tile {
+  flex-direction: row;
+  justify-content: flex-start;
+  justify-self: stretch;
+  width: 100%;
+  gap: 10px;
+  padding: 10px 12px;
+  border-color: var(--sp-border, rgba(128, 128, 128, 0.2));
+  background: var(--sp-surface, rgba(255, 255, 255, 0.72));
+}
+
+.sp-group-flow.sp-icon-info-grid .sp-folder-rename-input {
+  width: auto;
+  flex: 1;
+  min-width: 0;
+  text-align: left;
 }
 
 .sp-folder-modal-title {
