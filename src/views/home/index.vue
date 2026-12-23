@@ -457,6 +457,9 @@ function clearPendingFolderClick() {
 function handleFolderTileClick(_e: MouseEvent, group: ItemGroup, folder: FolderGroup) {
   if (renamingFolderId.value === Number(folder.id))
     return
+  // 文件夹拖拽结束后的合成 click 不触发弹层
+  if (Date.now() < suppressClickUntil)
+    return
   if (multiSelectMode.value || !isLoggedIn.value || isMobile.value) {
     openFolderModal(group, folder)
     return
