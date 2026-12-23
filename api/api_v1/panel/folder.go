@@ -215,3 +215,49 @@ func (a *Folder) MoveItems(c *gin.Context) {
 	}
 	apiReturn.SuccessData(c, gin.H{"moved": len(ids), "folderId": req.FolderId})
 }
+
+type folderSortRequest struct {
+	GroupId uint   `json:"groupId"`
+	Ids     []uint `json:"ids"`
+}
+
+// Sort 调整分组内文件夹顺序（按传入 ids 顺序写入 sort）
+func (a *Folder) Sort(c *gin.Context) {
+	req := folderSortRequest{}
+	if err := c.ShouldBindBodyWith(&req, binding.JSON); err != nil {
+		apiReturn.ErrorParamFomat(c, err.Error())
+		return
+	}
+	ids := uniqueUintIds(req.Ids)
+	if req.GroupId == 0 || len(ids) == 0 || len(ids) > maxFoldersPerGroup {
+		apiReturn.ErrorParamFomat(c, "groupId and ids are required")
+		return
+	}
+	userInfo, _ := base.GetCurrentUserInfo(c)
+	txErr := global.Db.Transaction(func(tx *gorm.DB) error {
+		var folders []models.ItemIconFolder
+		if err := tx.Where("user_id = ? AND group_id = ? AND id IN ?", userInfo.ID, req.GroupId, ids).Find(&folders).Error; err != nil {
+			return err
+		}
+		if len(folders) != len(ids) {
+			return errors.New("folder not found")
+		}
+		for i, id := range ids {
+			if err := tx.Model(&models.ItemIconFolder{}).
+				Where("id = ? AND user_id = ?", id, userInfo.ID).
+				Update("sort", i+1).Error; err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if txErr != nil {
+		if txErr.Error() == "folder not found" {
+			apiReturn.ErrorDataNotFound(c)
+			return
+		}
+		apiReturn.ErrorDatabase(c, txErr.Error())
+		return
+	}
+	apiReturn.SuccessData(c, gin.H{"sorted": len(ids)})
+}

@@ -26,3 +26,10 @@ export function moveItemsToFolder(ids: number[], folderId: number) {
     data: { ids, folderId },
   })
 }
+
+export function sortFolders(groupId: number, ids: number[]) {
+  return post<{ sorted: number }>({
+    url: '/panel/folder/sort',
+    data: { groupId, ids },
+  })
+}

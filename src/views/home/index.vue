@@ -10,7 +10,7 @@ import MusicPlayer from '@/components/deskModule/MusicPlayer/index.vue'
 import { SvgIcon } from '@/components/common'
 import { batchEditItems, batchMergeItems, batchMoveItems, deletes, edit, getListWithGroups, reportItemVisit, saveSortBatch } from '@/api/panel/itemIcon'
 import { getSceneList, type SceneRecord } from '@/api/panel/scene'
-import { moveItemsToFolder, saveFolder } from '@/api/panel/folder'
+import { moveItemsToFolder, saveFolder, sortFolders } from '@/api/panel/folder'
 import { edit as editGroupApi, saveSort as saveGroupSortApi } from '@/api/panel/itemIconGroup'
 import { get as getAboutInfo } from '@/api/system/about'
 import { copyToClipboard, getAccountAvatarInitial, getAccountDisplayName, isImeComposing, isSafeNavigationUrl, logoutAccountSession, logoutAllAccountSessions, resetMobileViewportScale, sanitizeFooterHtml, setTitle, switchToSavedAccount, syncSavedAccountPoolSessions, toSafeCssUrl, updateLocalUserInfo } from '@/utils/cmn'
@@ -457,7 +457,7 @@ function clearPendingFolderClick() {
 function handleFolderTileClick(_e: MouseEvent, group: ItemGroup, folder: FolderGroup) {
   if (renamingFolderId.value === Number(folder.id))
     return
-  if (!isLoggedIn.value || isMobile.value) {
+  if (multiSelectMode.value || !isLoggedIn.value || isMobile.value) {
     openFolderModal(group, folder)
     return
   }
@@ -473,12 +473,54 @@ function handleFolderTileClick(_e: MouseEvent, group: ItemGroup, folder: FolderG
 }
 
 function handleFolderTileDblClick(_e: MouseEvent, group: ItemGroup, folder: FolderGroup) {
+  if (multiSelectMode.value)
+    return
   clearPendingFolderClick()
   if (!isLoggedIn.value) {
     openFolderModal(group, folder)
     return
   }
   startRenameFolder(folder)
+}
+
+function handleFolderDragStart() {
+  clearPendingFolderClick()
+  cancelFolderRename()
+  suppressClickUntil = Math.max(suppressClickUntil, Date.now() + 400)
+}
+
+async function handleFolderDragEnd(evt: any) {
+  suppressClickUntil = Math.max(suppressClickUntil, Date.now() + 260)
+  if (!isLoggedIn.value || isFilteredView.value)
+    return
+  if (evt?.oldIndex === evt?.newIndex)
+    return
+  const groupId = Number(evt?.to?.dataset?.groupId || evt?.from?.dataset?.groupId || 0)
+  const group = items.value.find(g => Number(g.id) === groupId)
+  if (!group?.folders || !group.folders.length)
+    return
+  const ids = group.folders.map(f => Number(f.id || 0)).filter(Boolean)
+  if (!ids.length)
+    return
+  isSavingSort.value = true
+  try {
+    const res = await sortFolders(groupId, ids)
+    if (res.code === 0) {
+      group.folders.forEach((f, i) => { f.sort = i + 1 })
+      ms.success(t('common.saveSuccess'))
+    }
+    else {
+      ms.error(res.msg || t('common.saveFail'))
+      await getList()
+    }
+  }
+  catch {
+    ms.error(t('common.saveFail'))
+    await getList()
+  }
+  finally {
+    isSavingSort.value = false
+  }
 }
 
 function handleFolderTileKeydown(group: ItemGroup, folder: FolderGroup) {
@@ -5130,9 +5172,26 @@ onUnmounted(() => {
                     <!-- 详情卡片 -->
                     <div v-if="panelState.panelConfig.iconStyle === PanelPanelConfigStyleEnum.info">
                       <div class="sp-group-flow sp-icon-info-grid" :style="iconGridGapStyle">
-                        <div
+                        <VueDraggable
                           v-if="!isFilteredView && itemGroup.folders && itemGroup.folders.length"
+                          v-model="itemGroup.folders"
+                          item-key="id"
+                          :animation="220"
+                          :delay="350"
+                          :delay-on-touch-only="false"
+                          :touch-start-threshold="6"
+                          :force-fallback="true"
+                          :fallback-on-body="true"
+                          :fallback-tolerance="4"
+                          fallback-class="sp-drag-fallback"
+                          ghost-class="sp-drag-ghost"
+                          chosen-class="sp-drag-chosen"
+                          drag-class="sp-drag-active"
+                          :data-group-id="itemGroup.id"
                           class="sp-folder-inline"
+                          :disabled="!isLoggedIn || isFilteredView || isMobile || isSavingSort || multiSelectMode"
+                          @start="handleFolderDragStart"
+                          @end="handleFolderDragEnd"
                         >
                           <div
                             v-for="folder in itemGroup.folders"
@@ -5151,14 +5210,19 @@ onUnmounted(() => {
                             @keydown.space.prevent="handleFolderTileKeydown(itemGroup, folder)"
                           >
                             <span class="sp-folder-mosaic" aria-hidden="true">
-                              <span v-for="n in 4" :key="n" class="sp-folder-cell">
-                                <ItemIcon
-                                  v-if="(folder.items || [])[n - 1]"
-                                  :item-icon="(folder.items || [])[n - 1]?.icon"
-                                  :size="24"
-                                  :eager="true"
-                                />
+                              <span v-if="!(folder.items || []).length" class="sp-folder-empty-glyph">
+                                <SvgIcon icon="lucide:folder" class="text-[24px]" />
                               </span>
+                              <template v-else>
+                                <span v-for="n in 4" :key="n" class="sp-folder-cell">
+                                  <ItemIcon
+                                    v-if="(folder.items || [])[n - 1]"
+                                    :item-icon="(folder.items || [])[n - 1]?.icon"
+                                    :size="24"
+                                    :eager="true"
+                                  />
+                                </span>
+                              </template>
                             </span>
                             <input
                               v-if="renamingFolderId === Number(folder.id)"
@@ -5172,10 +5236,7 @@ onUnmounted(() => {
                               @keydown.esc.prevent="cancelFolderRename"
                               @blur="submitFolderRename(folder)"
                             >
-                            <template v-else>
-                              <span class="sp-folder-name">{{ folder.title }}</span>
-                              <span class="sp-folder-count">{{ (folder.items || []).length }}</span>
-                            </template>
+                            <span v-else class="sp-folder-name">{{ folder.title }}</span>
                             <span
                               v-if="isLoggedIn && renamingFolderId !== Number(folder.id)"
                               class="sp-folder-edit-btn"
@@ -5187,7 +5248,7 @@ onUnmounted(() => {
                               <SvgIcon icon="lucide:square-pen" class="text-[11px]" />
                             </span>
                           </div>
-                        </div>
+                        </VueDraggable>
                         <div v-if="itemGroup.items" class="sp-group-flow-inner">
                         <VueDraggable
                           v-model="itemGroup.items"
@@ -5267,9 +5328,26 @@ onUnmounted(() => {
                     <!-- 极简小图标宫格 -->
                     <div v-else>
                       <div class="sp-group-flow sp-icon-compact-grid" :style="iconGridGapStyle">
-                        <div
+                        <VueDraggable
                           v-if="!isFilteredView && itemGroup.folders && itemGroup.folders.length"
+                          v-model="itemGroup.folders"
+                          item-key="id"
+                          :animation="220"
+                          :delay="350"
+                          :delay-on-touch-only="false"
+                          :touch-start-threshold="6"
+                          :force-fallback="true"
+                          :fallback-on-body="true"
+                          :fallback-tolerance="4"
+                          fallback-class="sp-drag-fallback"
+                          ghost-class="sp-drag-ghost"
+                          chosen-class="sp-drag-chosen"
+                          drag-class="sp-drag-active"
+                          :data-group-id="itemGroup.id"
                           class="sp-folder-inline"
+                          :disabled="!isLoggedIn || isFilteredView || isMobile || isSavingSort || multiSelectMode"
+                          @start="handleFolderDragStart"
+                          @end="handleFolderDragEnd"
                         >
                           <div
                             v-for="folder in itemGroup.folders"
@@ -5288,14 +5366,19 @@ onUnmounted(() => {
                             @keydown.space.prevent="handleFolderTileKeydown(itemGroup, folder)"
                           >
                             <span class="sp-folder-mosaic" aria-hidden="true">
-                              <span v-for="n in 4" :key="n" class="sp-folder-cell">
-                                <ItemIcon
-                                  v-if="(folder.items || [])[n - 1]"
-                                  :item-icon="(folder.items || [])[n - 1]?.icon"
-                                  :size="24"
-                                  :eager="true"
-                                />
+                              <span v-if="!(folder.items || []).length" class="sp-folder-empty-glyph">
+                                <SvgIcon icon="lucide:folder" class="text-[24px]" />
                               </span>
+                              <template v-else>
+                                <span v-for="n in 4" :key="n" class="sp-folder-cell">
+                                  <ItemIcon
+                                    v-if="(folder.items || [])[n - 1]"
+                                    :item-icon="(folder.items || [])[n - 1]?.icon"
+                                    :size="24"
+                                    :eager="true"
+                                  />
+                                </span>
+                              </template>
                             </span>
                             <input
                               v-if="renamingFolderId === Number(folder.id)"
@@ -5309,10 +5392,7 @@ onUnmounted(() => {
                               @keydown.esc.prevent="cancelFolderRename"
                               @blur="submitFolderRename(folder)"
                             >
-                            <template v-else>
-                              <span class="sp-folder-name">{{ folder.title }}</span>
-                              <span class="sp-folder-count">{{ (folder.items || []).length }}</span>
-                            </template>
+                            <span v-else class="sp-folder-name">{{ folder.title }}</span>
                             <span
                               v-if="isLoggedIn && renamingFolderId !== Number(folder.id)"
                               class="sp-folder-edit-btn"
@@ -5324,7 +5404,7 @@ onUnmounted(() => {
                               <SvgIcon icon="lucide:square-pen" class="text-[11px]" />
                             </span>
                           </div>
-                        </div>
+                        </VueDraggable>
                         <div v-if="itemGroup.items" class="sp-group-flow-inner">
                         <VueDraggable
                           v-model="itemGroup.items"
@@ -6052,6 +6132,16 @@ onUnmounted(() => {
   box-sizing: border-box;
 }
 
+.sp-folder-empty-glyph {
+  grid-column: 1 / -1;
+  grid-row: 1 / -1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--sp-ink);
+  opacity: 0.55;
+}
+
 .sp-folder-cell {
   display: flex;
   align-items: center;
@@ -6078,13 +6168,6 @@ onUnmounted(() => {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.sp-folder-count {
-  font-size: 10.5px;
-  line-height: 1;
-  opacity: 0.6;
-  font-variant-numeric: tabular-nums;
 }
 
 .sp-folder-rename-input {
