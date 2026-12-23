@@ -118,7 +118,43 @@ func (a *Scene) loadSceneViews(userID uint) ([]sceneView, error) {
 	return out, nil
 }
 
-// List 场景列表（含条目明细，按场景排序）
+const sceneVisibleSettingKey = "panel_scene_visible"
+
+func sceneVisibleOnHome() bool {
+	if global.SystemSetting == nil {
+		return true
+	}
+	var v bool
+	if err := global.SystemSetting.GetValueByInterface(sceneVisibleSettingKey, &v); err != nil {
+		return true
+	}
+	return v
+}
+
+type sceneVisibleRequest struct {
+	Visible bool `json:"visible"`
+}
+
+// SetVisible 控制首页是否展示「一键场景」区块（仅管理员；场景数据仍保留，可随时恢复显示）
+func (a *Scene) SetVisible(c *gin.Context) {
+	userInfo, _ := base.GetCurrentUserInfo(c)
+	if userInfo.Role != 1 {
+		apiReturn.ErrorNoAccess(c)
+		return
+	}
+	req := sceneVisibleRequest{}
+	if err := c.ShouldBindBodyWith(&req, binding.JSON); err != nil {
+		apiReturn.ErrorParamFomat(c, err.Error())
+		return
+	}
+	if err := global.SystemSetting.Set(sceneVisibleSettingKey, req.Visible); err != nil {
+		apiReturn.ErrorDatabase(c, err.Error())
+		return
+	}
+	apiReturn.SuccessData(c, gin.H{"visible": req.Visible})
+}
+
+// List 场景列表（含条目明细，按场景排序；visible 表示首页是否展示场景区块）
 func (a *Scene) List(c *gin.Context) {
 	userInfo, _ := base.GetCurrentUserInfo(c)
 	views, err := a.loadSceneViews(userInfo.ID)
@@ -126,7 +162,11 @@ func (a *Scene) List(c *gin.Context) {
 		apiReturn.ErrorDatabase(c, err.Error())
 		return
 	}
-	apiReturn.SuccessListData(c, views, int64(len(views)))
+	apiReturn.SuccessData(c, gin.H{
+		"list":    views,
+		"count":   len(views),
+		"visible": sceneVisibleOnHome(),
+	})
 }
 
 // Save 新建或更新场景

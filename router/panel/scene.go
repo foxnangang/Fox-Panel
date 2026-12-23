@@ -15,5 +15,6 @@ func InitScene(router *gin.RouterGroup) {
 		r.POST("/panel/scene/list", scene.List)
 		r.POST("/panel/scene/save", scene.Save)
 		r.POST("/panel/scene/delete", scene.Delete)
+		r.POST("/panel/scene/setVisible", scene.SetVisible)
 	}
 }

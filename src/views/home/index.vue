@@ -326,9 +326,11 @@ const showFrequentSection = computed(() =>
   && frequentItems.value.length > 0,
 )
 const scenes = ref<SceneRecord[]>([])
+const scenesVisible = ref(true)
 const showSceneSection = computed(() =>
   currentGroupType.value === 'website'
   && isLoggedIn.value
+  && scenesVisible.value
   && !isFilteredView.value
   && !multiSelectMode.value
   && scenes.value.length > 0,
@@ -341,7 +343,13 @@ async function loadScenes() {
   }
   try {
     const res = await getSceneList()
-    scenes.value = res.code === 0 && res.data?.list ? res.data.list : []
+    if (res.code === 0 && res.data) {
+      scenes.value = res.data.list || []
+      scenesVisible.value = res.data.visible !== false
+    }
+    else {
+      scenes.value = []
+    }
   }
   catch {
     // 场景加载失败不影响首页主体

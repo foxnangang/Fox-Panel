@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
-import { NButton, NInput, NModal, NSelect, NSpin, useDialog, useMessage } from 'naive-ui'
-import { deleteScene, getSceneList, saveScene, type SceneRecord } from '@/api/panel/scene'
+import { NButton, NInput, NModal, NSelect, NSpin, NSwitch, useDialog, useMessage } from 'naive-ui'
+import { deleteScene, getSceneList, saveScene, setSceneVisible, type SceneRecord } from '@/api/panel/scene'
 import { getListWithGroups } from '@/api/panel/itemIcon'
 
 interface SceneGroup {
@@ -26,6 +26,8 @@ const loading = ref(false)
 const saving = ref(false)
 const scenes = ref<SceneRecord[]>([])
 const groups = ref<SceneGroup[]>([])
+const sceneVisible = ref(true)
+const visibleSaving = ref(false)
 
 const modalShow = ref(false)
 const editingId = ref<number>(0)
@@ -76,6 +78,26 @@ const selectedItems = computed(() => {
   return selectedIds.value.map(id => map.get(id)).filter(Boolean) as PickedItem[]
 })
 
+async function onVisibleChange(v: boolean) {
+  visibleSaving.value = true
+  try {
+    const res = await setSceneVisible(v)
+    if (res.code === 0) {
+      sceneVisible.value = v
+      ms.success(v ? '已在首页显示场景卡片' : '已隐藏首页场景卡片（场景数据保留）')
+    }
+    else {
+      ms.error(res.msg || '设置失败')
+    }
+  }
+  catch {
+    ms.error('设置失败')
+  }
+  finally {
+    visibleSaving.value = false
+  }
+}
+
 async function refresh() {
   loading.value = true
   try {
@@ -83,8 +105,10 @@ async function refresh() {
       getSceneList(),
       getListWithGroups<Common.ListResponse<SceneGroup[]>>('website'),
     ])
-    if (sceneRes.code === 0 && sceneRes.data?.list)
-      scenes.value = sceneRes.data.list
+    if (sceneRes.code === 0 && sceneRes.data) {
+      scenes.value = sceneRes.data.list || []
+      sceneVisible.value = sceneRes.data.visible !== false
+    }
     if (groupRes.code === 0 && groupRes.data?.list)
       groups.value = groupRes.data.list
   }
@@ -218,6 +242,11 @@ onMounted(refresh)
       <NButton size="small" type="primary" @click="openCreate">
         新建场景
       </NButton>
+    </div>
+
+    <div class="sp-sc-visible">
+      <span class="sp-sc-visible-label">在首页显示「一键场景」卡片</span>
+      <NSwitch :value="sceneVisible" size="small" :loading="visibleSaving" @update:value="onVisibleChange" />
     </div>
 
     <div v-if="loading && !scenes.length" class="sp-sc-loading">
@@ -360,6 +389,19 @@ onMounted(refresh)
   margin: 4px 0 0;
   font-size: 12px;
   color: var(--sp-ink-muted, #6b7280);
+}
+.sp-sc-visible {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 12px;
+  border: 1px solid var(--sp-border, rgba(128, 128, 128, 0.25));
+  border-radius: 10px;
+}
+.sp-sc-visible-label {
+  font-size: 12.5px;
+  color: var(--sp-ink, #1f2937);
 }
 .sp-sc-loading {
   display: flex;

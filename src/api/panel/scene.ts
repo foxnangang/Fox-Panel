@@ -21,7 +21,7 @@ export interface SceneRecord {
 }
 
 export function getSceneList() {
-  return post<{ list: SceneRecord[], count: number }>({
+  return post<{ list: SceneRecord[], count: number, visible: boolean }>({
     url: '/panel/scene/list',
     data: {},
   })
@@ -38,5 +38,12 @@ export function deleteScene(id: number) {
   return post<null>({
     url: '/panel/scene/delete',
     data: { id },
+  })
+}
+
+export function setSceneVisible(visible: boolean) {
+  return post<{ visible: boolean }>({
+    url: '/panel/scene/setVisible',
+    data: { visible },
   })
 }
