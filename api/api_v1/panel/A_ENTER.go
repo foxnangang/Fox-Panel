@@ -9,4 +9,10 @@ type ApiPanel struct {
 	IconifyIcon   IconifyIcon
 	SiteIcon      SiteIcon
 	Music         Music
+	Scene         Scene
+	Stats         Stats
+	Probe         Probe
+	ApiKey        ApiKey
+	BackupJob     BackupJob
+	OpenApi       OpenApi
 }

@@ -8,6 +8,7 @@ import { Clock, SearchBox } from '@/components/deskModule'
 import MusicPlayer from '@/components/deskModule/MusicPlayer/index.vue'
 import { SvgIcon } from '@/components/common'
 import { batchEditItems, batchMergeItems, batchMoveItems, deletes, edit, getListWithGroups, reportItemVisit, saveSortBatch } from '@/api/panel/itemIcon'
+import { getSceneList, type SceneRecord } from '@/api/panel/scene'
 import { edit as editGroupApi, saveSort as saveGroupSortApi } from '@/api/panel/itemIconGroup'
 import { get as getAboutInfo } from '@/api/system/about'
 import { copyToClipboard, getAccountAvatarInitial, getAccountDisplayName, isImeComposing, isSafeNavigationUrl, logoutAccountSession, logoutAllAccountSessions, resetMobileViewportScale, sanitizeFooterHtml, setTitle, switchToSavedAccount, syncSavedAccountPoolSessions, toSafeCssUrl, updateLocalUserInfo } from '@/utils/cmn'
@@ -324,6 +325,49 @@ const showFrequentSection = computed(() =>
   && !multiSelectMode.value
   && frequentItems.value.length > 0,
 )
+const scenes = ref<SceneRecord[]>([])
+const showSceneSection = computed(() =>
+  currentGroupType.value === 'website'
+  && isLoggedIn.value
+  && !isFilteredView.value
+  && !multiSelectMode.value
+  && scenes.value.length > 0,
+)
+
+async function loadScenes() {
+  if (!isLoggedIn.value) {
+    scenes.value = []
+    return
+  }
+  try {
+    const res = await getSceneList()
+    scenes.value = res.code === 0 && res.data?.list ? res.data.list : []
+  }
+  catch {
+    // 场景加载失败不影响首页主体
+  }
+}
+
+function openScene(scene: SceneRecord) {
+  const items = (scene.items || []).filter(it => it && isSafeNavigationUrl(it.url))
+  if (!items.length)
+    return
+  let opened = 0
+  for (const it of items) {
+    const win = window.open(it.url, '_blank')
+    if (win) {
+      try {
+        win.opener = null
+      }
+      catch {
+        // 忽略跨域 opener 设置异常
+      }
+      opened++
+    }
+  }
+  if (opened < items.length)
+    ms.warning(t('panelHome.sceneOpenFail'))
+}
 const multiSelectMode = ref(false)
 const selectedItemIds = ref<number[]>([])
 const lastSelectedItemId = ref<number | null>(null)
@@ -3209,20 +3253,29 @@ function getGroupDotTop(groupId?: number) {
   return `${v}%`
 }
 
-function getFrequentSectionStyle() {
+function getSceneSectionStyle() {
   return { marginTop: `${panelState.panelConfig.tabsToFirstGroupGapPx ?? 35}px` }
+}
+
+function getFrequentSectionStyle() {
+  const firstGap = panelState.panelConfig.tabsToFirstGroupGapPx ?? 35
+  const groupGap = panelState.panelConfig.groupToGroupGapPx ?? 35
+  return { marginTop: `${showSceneSection.value ? groupGap : firstGap}px` }
 }
 
 function getGroupSectionStyle(_group: unknown, groupIndex: number) {
   const firstGap = panelState.panelConfig.tabsToFirstGroupGapPx ?? 35
   const groupGap = panelState.panelConfig.groupToGroupGapPx ?? 35
-  const marginTop = `${groupIndex === 0 ? (showFrequentSection.value ? groupGap : firstGap) : groupGap}px`
+  const hasTopSection = showSceneSection.value || showFrequentSection.value
+  const marginTop = `${groupIndex === 0 ? (hasTopSection ? groupGap : firstGap) : groupGap}px`
   return { marginTop }
 }
 
 watch(settingModalShow, (val) => {
   if (val)
     appStarterMounted.value = true
+  else
+    loadScenes()
 })
 
 watch(editItemInfoShow, (val) => {
@@ -3294,6 +3347,7 @@ onMounted(() => {
   }
   updateLocalUserInfo()
   getList()
+  loadScenes()
   panelState.updatePanelConfigByCloud()
   getAboutInfo().then((res) => {
     if (res.code === 0 && res.data) {
@@ -4175,6 +4229,53 @@ onUnmounted(() => {
           </div>
 
           <template v-else>
+            <!-- 一键场景（点击批量打开该场景下全部站点） -->
+            <section
+              v-if="showSceneSection"
+              class="sp-group-section sp-scene-section"
+              :style="getSceneSectionStyle()"
+            >
+              <div class="sp-group-header sp-scene-header">
+                <div class="sp-group-title-wrap">
+                  <div class="sp-group-title-trigger">
+                    <span class="sp-scene-badge" aria-hidden="true">
+                      <SvgIcon icon="lucide:layers" class="text-[15px]" />
+                    </span>
+                    <h2 class="sp-group-title">
+                      {{ $t('panelHome.sceneTitle') }}
+                    </h2>
+                  </div>
+                  <span class="sp-group-count font-mono-tabular">
+                    {{ scenes.length }}
+                  </span>
+                </div>
+              </div>
+
+              <div class="sp-group-body">
+                <div class="sp-scene-grid">
+                  <button
+                    v-for="scene in scenes"
+                    :key="scene.id"
+                    type="button"
+                    class="sp-scene-card"
+                    :title="scene.items.map(it => it.title).join('、')"
+                    @click="openScene(scene)"
+                  >
+                    <span class="sp-scene-icon" aria-hidden="true">
+                      <SvgIcon :icon="scene.icon || 'lucide:plug-zap'" class="text-[18px]" />
+                    </span>
+                    <span class="sp-scene-info">
+                      <span class="sp-scene-name">{{ scene.title }}</span>
+                      <span class="sp-scene-sub">
+                        {{ scene.description || scene.items.slice(0, 3).map(it => it.title).join(' · ') }}
+                      </span>
+                    </span>
+                    <span class="sp-scene-action">{{ $t('panelHome.sceneOpenAll') }}（{{ scene.items.length }}）</span>
+                  </button>
+                </div>
+              </div>
+            </section>
+
             <!-- 我常用（按最近访问排序，点击即更新） -->
             <section
               v-if="showFrequentSection"
@@ -5739,6 +5840,98 @@ onUnmounted(() => {
 /* 我常用（最近访问） */
 .sp-frequent-section {
   position: relative;
+}
+
+/* 一键场景 */
+.sp-scene-section {
+  position: relative;
+}
+
+.sp-scene-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  color: var(--sp-accent);
+  opacity: 0.9;
+  flex-shrink: 0;
+}
+
+.sp-home.is-wallpaper-canvas .sp-scene-badge {
+  color: var(--sp-bg-text);
+}
+
+.sp-scene-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(232px, 1fr));
+  gap: 10px;
+}
+
+.sp-scene-card {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 10px 12px;
+  border-radius: var(--sp-ui-radius);
+  border: 1px solid var(--sp-border, rgba(128, 128, 128, 0.22));
+  background-color: var(--sp-surface, rgba(255, 255, 255, 0.78));
+  color: var(--sp-ink);
+  text-align: left;
+  cursor: pointer;
+  transition: transform 160ms ease, box-shadow 160ms ease, border-color 160ms ease, background-color 160ms ease;
+  backdrop-filter: var(--sp-glass-blur, blur(10px));
+}
+
+.sp-scene-card:hover {
+  transform: translateY(-1px);
+  border-color: var(--sp-accent);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.12);
+}
+
+.sp-scene-icon {
+  flex-shrink: 0;
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: color-mix(in srgb, var(--sp-accent) 16%, transparent);
+  color: var(--sp-accent);
+}
+
+.sp-scene-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.sp-scene-name {
+  font-size: 13.5px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sp-scene-sub {
+  font-size: 11.5px;
+  opacity: 0.68;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sp-scene-action {
+  flex-shrink: 0;
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--sp-accent);
+  white-space: nowrap;
 }
 
 .sp-frequent-header {

@@ -225,3 +225,98 @@ func SetSloganConfig(s *SystemSettingCache, cfg SloganConfig) (SloganConfig, err
 	}
 	return cleaned, nil
 }
+
+// ---------- Fox-Panel 扩展能力配置（v1.2.8） ----------
+
+const (
+	PANEL_PROBE_CONFIG  = "panel_probe_config"  // 站点存活探测配置
+	PANEL_BACKUP_CONFIG = "panel_backup_config" // 自动备份与远端同步配置
+)
+
+const (
+	ProbeDefaultIntervalMinutes = 15
+	ProbeDefaultTimeoutMs       = 5000
+	ProbeMinIntervalMinutes     = 1
+	ProbeMaxIntervalMinutes     = 1440
+	ProbeMinTimeoutMs           = 1000
+	ProbeMaxTimeoutMs           = 15000
+
+	BackupDefaultHour = 3
+	BackupDefaultKeep = 7
+	BackupMinKeep     = 1
+	BackupMaxKeep     = 60
+)
+
+// ProbeConfig 站点存活探测配置
+type ProbeConfig struct {
+	Enabled         bool `json:"enabled"`
+	IntervalMinutes int  `json:"intervalMinutes"`
+	TimeoutMs       int  `json:"timeoutMs"`
+}
+
+// NormalizeProbeConfig 规范化探测配置（越界值回落到默认值）
+func NormalizeProbeConfig(cfg ProbeConfig) ProbeConfig {
+	if cfg.IntervalMinutes < ProbeMinIntervalMinutes || cfg.IntervalMinutes > ProbeMaxIntervalMinutes {
+		cfg.IntervalMinutes = ProbeDefaultIntervalMinutes
+	}
+	if cfg.TimeoutMs < ProbeMinTimeoutMs || cfg.TimeoutMs > ProbeMaxTimeoutMs {
+		cfg.TimeoutMs = ProbeDefaultTimeoutMs
+	}
+	return cfg
+}
+
+// DefaultProbeConfig 默认启用探测（15 分钟一次、5 秒超时）
+func DefaultProbeConfig() ProbeConfig {
+	return ProbeConfig{Enabled: true, IntervalMinutes: ProbeDefaultIntervalMinutes, TimeoutMs: ProbeDefaultTimeoutMs}
+}
+
+// GetProbeConfig 读取探测配置；未配置过时返回默认值
+func GetProbeConfig(s *SystemSettingCache) ProbeConfig {
+	if s == nil {
+		return DefaultProbeConfig()
+	}
+	var cfg ProbeConfig
+	if err := s.GetValueByInterface(PANEL_PROBE_CONFIG, &cfg); err != nil {
+		return DefaultProbeConfig()
+	}
+	return NormalizeProbeConfig(cfg)
+}
+
+// BackupConfig 自动备份与远端同步配置
+type BackupConfig struct {
+	Enabled      bool   `json:"enabled"`
+	ScheduleHour int    `json:"scheduleHour"` // 0-23，本地时间
+	Keep         int    `json:"keep"`         // 本地保留份数
+	RemoteUrl    string `json:"remoteUrl"`    // 可选：远端 Fox-Panel 地址，如 https://hd.foxnan.com:1666
+	RemoteToken  string `json:"remoteToken"`  // 可选：远端面板的 API Key（backup 权限）
+}
+
+// NormalizeBackupConfig 规范化备份配置
+func NormalizeBackupConfig(cfg BackupConfig) BackupConfig {
+	if cfg.ScheduleHour < 0 || cfg.ScheduleHour > 23 {
+		cfg.ScheduleHour = BackupDefaultHour
+	}
+	if cfg.Keep < BackupMinKeep || cfg.Keep > BackupMaxKeep {
+		cfg.Keep = BackupDefaultKeep
+	}
+	cfg.RemoteUrl = strings.TrimRight(strings.TrimSpace(cfg.RemoteUrl), "/")
+	cfg.RemoteToken = strings.TrimSpace(cfg.RemoteToken)
+	return cfg
+}
+
+// DefaultBackupConfig 默认配置：关闭自动备份
+func DefaultBackupConfig() BackupConfig {
+	return BackupConfig{Enabled: false, ScheduleHour: BackupDefaultHour, Keep: BackupDefaultKeep}
+}
+
+// GetBackupConfig 读取备份配置；未配置过时返回默认值
+func GetBackupConfig(s *SystemSettingCache) BackupConfig {
+	if s == nil {
+		return DefaultBackupConfig()
+	}
+	var cfg BackupConfig
+	if err := s.GetValueByInterface(PANEL_BACKUP_CONFIG, &cfg); err != nil {
+		return DefaultBackupConfig()
+	}
+	return NormalizeBackupConfig(cfg)
+}

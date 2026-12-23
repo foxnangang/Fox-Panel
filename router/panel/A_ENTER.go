@@ -8,4 +8,10 @@ func Init(routerGroup *gin.RouterGroup) {
 	InitUsersRouter(routerGroup)
 	InitItemIconGroup(routerGroup)
 	InitMusic(routerGroup)
+	InitScene(routerGroup)
+	InitStats(routerGroup)
+	InitProbe(routerGroup)
+	InitApiKey(routerGroup)
+	InitBackupJob(routerGroup)
+	InitOpenApi(routerGroup)
 }

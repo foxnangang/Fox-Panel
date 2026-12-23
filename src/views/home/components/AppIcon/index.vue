@@ -50,6 +50,17 @@ const smallTileCustomBg = computed<string | undefined>(() => {
 })
 
 const smallTileBg = computed(() => smallTileCustomBg.value ?? 'var(--sp-icon-surface-bg)')
+
+const probeStatus = computed(() => Number(props.itemInfo?.probeStatus || 0))
+const probeTitle = computed(() => {
+  const st = probeStatus.value
+  if (st !== 1 && st !== 2)
+    return ''
+  const latency = Number(props.itemInfo?.probeLatencyMs || 0)
+  if (st === 1)
+    return latency > 0 ? `在线 · ${latency}ms` : '在线'
+  return '离线'
+})
 </script>
 
 <template>
@@ -66,6 +77,13 @@ const smallTileBg = computed(() => smallTileCustomBg.value ?? 'var(--sp-icon-sur
           :force-background="iconBoxBg"
           :eager="eager"
           :size="46"
+        />
+        <span
+          v-if="probeStatus === 1 || probeStatus === 2"
+          class="sp-probe-dot"
+          :class="probeStatus === 2 ? 'is-offline' : 'is-online'"
+          :title="probeTitle"
+          aria-hidden="true"
         />
       </div>
 
@@ -99,6 +117,13 @@ const smallTileBg = computed(() => smallTileCustomBg.value ?? 'var(--sp-icon-sur
             :size="size"
           />
         </div>
+        <span
+          v-if="probeStatus === 1 || probeStatus === 2"
+          class="sp-probe-dot"
+          :class="probeStatus === 2 ? 'is-offline' : 'is-online'"
+          :title="probeTitle"
+          aria-hidden="true"
+        />
       </div>
       <div
         v-if="!iconTextIconHideTitle"
@@ -147,10 +172,32 @@ const smallTileBg = computed(() => smallTileCustomBg.value ?? 'var(--sp-icon-sur
 }
 
 .sp-detail-icon-wrap {
+  position: relative;
   flex-shrink: 0;
   display: flex;
   align-items: center;
   justify-content: center;
+}
+
+.sp-probe-dot {
+  position: absolute;
+  top: -1px;
+  right: -1px;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  border: 1.5px solid var(--sp-bg, #fff);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
+  pointer-events: auto;
+  z-index: 2;
+}
+
+.sp-probe-dot.is-online {
+  background: #22c55e;
+}
+
+.sp-probe-dot.is-offline {
+  background: #ef4444;
 }
 
 .sp-detail-text {

@@ -61,6 +61,21 @@
     "title": "系统设置"
   },
   "apps": {
+    "stats": {
+      "appName": "访问统计"
+    },
+    "sceneManage": {
+      "appName": "一键场景"
+    },
+    "probeManage": {
+      "appName": "存活探测"
+    },
+    "apiKeyManage": {
+      "appName": "API Key"
+    },
+    "backupManage": {
+      "appName": "自动备份"
+    },
     "about": {
       "QR": "二维码(推荐)",
       "alreadyLatest": "当前已是最新版本 (v{version})",
@@ -650,6 +665,9 @@
     "openInNewTab": "新标签页打开",
     "openLanUrl": "打开局域网地址",
     "openWanUrl": "打开公网地址",
+    "sceneTitle": "一键场景",
+    "sceneOpenAll": "打开全部",
+    "sceneOpenFail": "浏览器拦截了部分新标签页，请允许本站弹出窗口后重试",
     "frequentTitle": "我常用",
     "frequentSortHint": "按最近访问排序",
     "frequentExpand": "展开我常用",

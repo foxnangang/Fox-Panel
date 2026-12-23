@@ -1036,6 +1036,8 @@ func (a *ItemIcon) ReportVisit(c *gin.Context) {
 	}
 
 	nowMs := time.Now().UnixMilli()
+	var target models.ItemIcon
+	hasTarget := global.Db.Select("id", "user_id").First(&target, req.ID).Error == nil
 	result := global.Db.Model(&models.ItemIcon{}).
 		Where("id = ?", req.ID).
 		Updates(map[string]interface{}{
@@ -1045,6 +1047,13 @@ func (a *ItemIcon) ReportVisit(c *gin.Context) {
 	if result.Error != nil {
 		apiReturn.ErrorDatabase(c, result.Error.Error())
 		return
+	}
+	if hasTarget && result.RowsAffected > 0 {
+		_ = global.Db.Create(&models.ItemVisit{
+			ItemIconId: req.ID,
+			UserId:     target.UserId,
+			VisitedAt:  nowMs,
+		}).Error
 	}
 
 	apiReturn.SuccessData(c, map[string]interface{}{

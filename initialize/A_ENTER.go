@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"sun-panel/api/api_v1/panel"
+	"sun-panel/background"
 	"sun-panel/global"
 	"sun-panel/initialize/cUserToken"
 	"sun-panel/initialize/config"
@@ -96,6 +98,10 @@ func InitApp() error {
 	global.CUserToken = cUserToken.InitCUserToken()
 	global.VerifyCodeCachePool = other.InitVerifyCodeCachePool()
 	global.SystemSetting = systemSettingCache.InItSystemSettingCache()
+
+	// 9. 启动后台任务：站点存活探测 + 自动备份调度
+	background.SetBackupBuilder(panel.BuildUserBackupZipBytes)
+	background.Start()
 
 	return nil
 }

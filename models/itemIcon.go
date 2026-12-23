@@ -25,6 +25,9 @@ type ItemIcon struct {
 	UserId          uint                      `gorm:"index" json:"userId"`
 	ClickCount      int                       `gorm:"type:int(11);default:0" json:"clickCount"`
 	LastClickAt     int64                     `gorm:"type:bigint;default:0" json:"lastClickAt"`
+	ProbeStatus     int                       `gorm:"type:int(11);default:0" json:"probeStatus"`      // 0 未探测 1 在线 2 离线
+	ProbeLatencyMs  int                       `gorm:"type:int(11);default:0" json:"probeLatencyMs"`   // 最近一次探测耗时（毫秒）
+	ProbeCheckedAt  int64                     `gorm:"type:bigint;default:0" json:"probeCheckedAt"`    // 最近一次探测时间（毫秒时间戳）
 	User            User                      `json:"user"`
 }
 

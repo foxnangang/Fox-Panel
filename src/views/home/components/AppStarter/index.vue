@@ -61,6 +61,31 @@ const regularApps = computed<AppItem[]>(() => [
     icon: 'lucide:network',
   },
   {
+    name: t('apps.sceneManage.appName'),
+    componentName: 'SceneManage',
+    icon: 'lucide:layers',
+  },
+  {
+    name: t('apps.stats.appName'),
+    componentName: 'Stats',
+    icon: 'lucide:chart-column',
+  },
+  {
+    name: t('apps.probeManage.appName'),
+    componentName: 'ProbeManage',
+    icon: 'lucide:activity',
+  },
+  {
+    name: t('apps.apiKeyManage.appName'),
+    componentName: 'ApiKeyManage',
+    icon: 'lucide:key-round',
+  },
+  {
+    name: t('apps.backupManage.appName'),
+    componentName: 'BackupManage',
+    icon: 'lucide:save',
+  },
+  {
     name: t('apps.exportImport.appName'),
     componentName: 'ImportExport',
     icon: 'lucide:arrow-left-right',

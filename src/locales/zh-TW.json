@@ -61,6 +61,21 @@
     "title": "系統設定"
   },
   "apps": {
+    "stats": {
+      "appName": "訪問統計"
+    },
+    "sceneManage": {
+      "appName": "一鍵場景"
+    },
+    "probeManage": {
+      "appName": "存活探測"
+    },
+    "apiKeyManage": {
+      "appName": "API Key"
+    },
+    "backupManage": {
+      "appName": "自動備份"
+    },
     "about": {
       "QR": "QR Code（推薦）",
       "alreadyLatest": "目前已是最新版本 (v{version})",
@@ -642,6 +657,9 @@
     "openInNewTab": "在新分頁開啟",
     "openLanUrl": "開啟區網網址",
     "openWanUrl": "開啟公網網址",
+    "sceneTitle": "一鍵場景",
+    "sceneOpenAll": "全部開啟",
+    "sceneOpenFail": "瀏覽器阻擋了部分新分頁，請允許本站彈出視窗後重試",
     "frequentTitle": "我常用",
     "frequentSortHint": "依最近造訪排序",
     "frequentExpand": "展開我常用",

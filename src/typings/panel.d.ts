@@ -24,6 +24,9 @@ declare namespace Panel {
         itemIconGroupId?: number
         clickCount?: number
         lastClickAt?: number
+        probeStatus?: number
+        probeLatencyMs?: number
+        probeCheckedAt?: number
     }
 
     interface ItemIconGroup extends Common.InfoBase {

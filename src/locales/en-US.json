@@ -61,6 +61,21 @@
     "title": "System Settings"
   },
   "apps": {
+    "stats": {
+      "appName": "Visit Stats"
+    },
+    "sceneManage": {
+      "appName": "Scenes"
+    },
+    "probeManage": {
+      "appName": "Site Probe"
+    },
+    "apiKeyManage": {
+      "appName": "API Keys"
+    },
+    "backupManage": {
+      "appName": "Auto Backup"
+    },
     "about": {
       "QR": "QR Code(recommend)",
       "alreadyLatest": "Already up to date (v{version})",
@@ -650,6 +665,9 @@
     "openInNewTab": "Open in new tab",
     "openLanUrl": "Open LAN URL",
     "openWanUrl": "Open WAN URL",
+    "sceneTitle": "Scenes",
+    "sceneOpenAll": "Open all",
+    "sceneOpenFail": "Some tabs were blocked by the browser. Allow pop-ups for this site and try again.",
     "frequentTitle": "Frequently Used",
     "frequentSortHint": "Sorted by most recent visit",
     "frequentExpand": "Expand frequently used",
