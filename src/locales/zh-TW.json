@@ -675,6 +675,7 @@
     "folderCount": "{count} 項",
     "folderDropCreated": "已疊放建立資料夾「{title}」（含 2 個站點）",
     "folderDropMoved": "已移入資料夾「{name}」",
+    "folderCrossGroupDenied": "資料夾不能拖到其他分組，只能在本組內調整位置",
     "frequentTitle": "我常用",
     "frequentSortHint": "依最近造訪排序",
     "frequentExpand": "展開我常用",

@@ -10,7 +10,7 @@ import MusicPlayer from '@/components/deskModule/MusicPlayer/index.vue'
 import { SvgIcon } from '@/components/common'
 import { batchEditItems, batchMergeItems, batchMoveItems, deletes, edit, getListWithGroups, reportItemVisit, saveSortBatch } from '@/api/panel/itemIcon'
 import { getSceneList, type SceneRecord } from '@/api/panel/scene'
-import { moveItemsToFolder, saveFolder, sortFolders } from '@/api/panel/folder'
+import { moveItemsToFolder, saveFolder, sortGroupEntries } from '@/api/panel/folder'
 import { edit as editGroupApi, saveSort as saveGroupSortApi } from '@/api/panel/itemIconGroup'
 import { get as getAboutInfo } from '@/api/system/about'
 import { copyToClipboard, getAccountAvatarInitial, getAccountDisplayName, isImeComposing, isSafeNavigationUrl, logoutAccountSession, logoutAllAccountSessions, resetMobileViewportScale, sanitizeFooterHtml, setTitle, switchToSavedAccount, syncSavedAccountPoolSessions, toSafeCssUrl, updateLocalUserInfo } from '@/utils/cmn'
@@ -34,9 +34,50 @@ interface FolderGroup {
   items?: Panel.ItemInfo[]
 }
 
+type GridEntry = {
+  key: string
+  id: number
+  sort: number
+} & (
+  | { type: 'folder'; folder: FolderGroup; item?: undefined }
+  | { type: 'item'; item: Panel.ItemInfo; folder?: undefined }
+)
+
 interface ItemGroup extends Panel.ItemIconGroup {
   items?: Panel.ItemInfo[]
   folders?: FolderGroup[]
+  entries?: GridEntry[]
+}
+
+function buildEntries(folders: FolderGroup[], items: Panel.ItemInfo[]): GridEntry[] {
+  const out: GridEntry[] = []
+  for (const f of folders) {
+    out.push({ key: `f-${f.id}`, type: 'folder', id: Number(f.id || 0), sort: Number(f.sort || 0), folder: f })
+  }
+  for (const it of items) {
+    out.push({ key: `i-${it.id}`, type: 'item', id: Number(it.id || 0), sort: Number(it.sort || 0), item: it })
+  }
+  out.sort((a, b) => {
+    if (a.sort !== b.sort)
+      return a.sort - b.sort
+    if (a.type !== b.type)
+      return a.type === 'folder' ? -1 : 1
+    return a.id - b.id
+  })
+  return out
+}
+
+function rebuildGroupEntries(group?: ItemGroup | null) {
+  if (!group || !Array.isArray(group.entries))
+    return
+  group.entries = buildEntries(group.folders || [], group.items || [])
+}
+
+function syncGroupArraysFromEntries(group?: ItemGroup | null) {
+  if (!group?.entries)
+    return
+  group.folders = group.entries.filter(e => e.type === 'folder' && e.folder).map(e => e.folder as FolderGroup)
+  group.items = group.entries.filter(e => e.type === 'item' && e.item).map(e => e.item as Panel.ItemInfo)
 }
 
 const AppStarter = defineAsyncComponent(() => import('./components/AppStarter/index.vue'))
@@ -486,46 +527,6 @@ function handleFolderTileDblClick(_e: MouseEvent, group: ItemGroup, folder: Fold
   startRenameFolder(folder)
 }
 
-function handleFolderDragStart() {
-  clearPendingFolderClick()
-  cancelFolderRename()
-  suppressClickUntil = Math.max(suppressClickUntil, Date.now() + 400)
-}
-
-async function handleFolderDragEnd(evt: any) {
-  suppressClickUntil = Math.max(suppressClickUntil, Date.now() + 260)
-  if (!isLoggedIn.value || isFilteredView.value)
-    return
-  if (evt?.oldIndex === evt?.newIndex)
-    return
-  const groupId = Number(evt?.to?.dataset?.groupId || evt?.from?.dataset?.groupId || 0)
-  const group = items.value.find(g => Number(g.id) === groupId)
-  if (!group?.folders || !group.folders.length)
-    return
-  const ids = group.folders.map(f => Number(f.id || 0)).filter(Boolean)
-  if (!ids.length)
-    return
-  isSavingSort.value = true
-  try {
-    const res = await sortFolders(groupId, ids)
-    if (res.code === 0) {
-      group.folders.forEach((f, i) => { f.sort = i + 1 })
-      ms.success(t('common.saveSuccess'))
-    }
-    else {
-      ms.error(res.msg || t('common.saveFail'))
-      await getList()
-    }
-  }
-  catch {
-    ms.error(t('common.saveFail'))
-    await getList()
-  }
-  finally {
-    isSavingSort.value = false
-  }
-}
-
 function handleFolderTileKeydown(group: ItemGroup, folder: FolderGroup) {
   if (renamingFolderId.value === Number(folder.id))
     return
@@ -682,7 +683,7 @@ let dragChosenActive = false
 let dragStartedDuringChoose = false
 let isPrimaryPointerDown = false
 let isCancellingSortableDrag = false
-let dragSnapshot: Array<{ id?: number; items: Panel.ItemInfo[] }> | null = null
+let dragSnapshot: Array<{ id?: number; items: Panel.ItemInfo[]; folders: FolderGroup[] }> | null = null
 let groupDragSnapshot: ItemGroup[] | null = null
 let groupSortSeq = 0
 let suppressGroupToggleUntil = 0
@@ -1065,6 +1066,7 @@ const iconGridGapStyle = computed(() => ({
   '--sp-icon-row-gap': `${panelState.panelConfig.iconRowGapPx ?? 15}px`,
   '--sp-icon-col-gap': `${panelState.panelConfig.iconColGapPx ?? 5}px`,
 }))
+const isInfoIconStyle = computed(() => panelState.panelConfig.iconStyle === PanelPanelConfigStyleEnum.info)
 
 const heroBrandStyle = computed<Record<string, string>>(() => {
   const cfg = panelState.panelConfig
@@ -2305,11 +2307,13 @@ async function getList(): Promise<boolean> {
           else
             roots.push(it)
         }
-        return {
+        const mapped: ItemGroup = {
           ...g,
           folders,
           items: roots,
         }
+        mapped.entries = buildEntries(folders, roots)
+        return mapped
       })
       maxLinkCountByType.value[reqType] = computeGroupsMaxLinkCount(items.value)
       linkCountProbedByType.value[reqType] = true
@@ -2375,16 +2379,24 @@ async function handleMoveItemToGroup(item: Panel.ItemInfo, targetGroupId: number
     }
     else {
       targetGroup.items.push(movedItem)
+      rebuildGroupEntries(sourceGroup)
+      rebuildGroupEntries(targetGroup)
     }
 
     const ok = await persistGroupsSortBatch([targetGroup, sourceGroup])
     if (!ok) {
       sourceGroup.items = prevSourceItems
       targetGroup.items = prevTargetItems
+      rebuildGroupEntries(sourceGroup)
+      rebuildGroupEntries(targetGroup)
       refreshFilteredView()
       return
     }
 
+    if (currentGroupType.value !== 'webpage') {
+      rebuildGroupEntries(sourceGroup)
+      rebuildGroupEntries(targetGroup)
+    }
     refreshFilteredView()
     if (isGroupCollapsed(targetGroupId))
       setGroupCollapsed(targetGroupId, false)
@@ -2394,6 +2406,8 @@ async function handleMoveItemToGroup(item: Panel.ItemInfo, targetGroupId: number
   catch {
     sourceGroup.items = prevSourceItems
     targetGroup.items = prevTargetItems
+    rebuildGroupEntries(sourceGroup)
+    rebuildGroupEntries(targetGroup)
     refreshFilteredView()
     ms.error(t('common.saveFail'))
   }
@@ -2597,8 +2611,10 @@ function upsertItemLocal(saved: Panel.ItemInfo) {
     for (const g of items.value) {
       if (g.id !== targetGroupId && g.items) {
         const oldIdx = g.items.findIndex(it => it.id === saved.id)
-        if (oldIdx >= 0)
+        if (oldIdx >= 0) {
           g.items.splice(oldIdx, 1)
+          rebuildGroupEntries(g)
+        }
       }
     }
   }
@@ -2626,6 +2642,7 @@ function upsertItemLocal(saved: Panel.ItemInfo) {
 
   if (currentGroupType.value === 'webpage')
     sortWebpageItemsInGroup(group)
+  rebuildGroupEntries(group)
 }
 
 function removeItemLocal(itemId: number, groupId: number) {
@@ -2633,8 +2650,10 @@ function removeItemLocal(itemId: number, groupId: number) {
   if (!group?.items)
     return
   const idx = group.items.findIndex(it => (it.id as number) === itemId)
-  if (idx >= 0)
+  if (idx >= 0) {
     group.items.splice(idx, 1)
+    rebuildGroupEntries(group)
+  }
 }
 
 function refreshFilteredView() {
@@ -2880,6 +2899,7 @@ function handleDragStart(evt?: any) {
   dragSnapshot = items.value.map(g => ({
     id: g.id,
     items: (g.items || []).map(it => ({ ...it })),
+    folders: (g.folders || []).map(f => ({ ...f })),
   }))
   if (dragResetTimer) {
     clearTimeout(dragResetTimer)
@@ -2894,15 +2914,24 @@ function handleDragStart(evt?: any) {
 function restoreDragSnapshot() {
   if (!dragSnapshot)
     return
-  const map = new Map<number, Panel.ItemInfo[]>()
+  const itemMap = new Map<number, Panel.ItemInfo[]>()
+  const folderMap = new Map<number, FolderGroup[]>()
   for (const snap of dragSnapshot) {
-    if (snap.id)
-      map.set(Number(snap.id), snap.items.map(it => ({ ...it })))
+    if (snap.id) {
+      itemMap.set(Number(snap.id), snap.items.map(it => ({ ...it })))
+      folderMap.set(Number(snap.id), (snap.folders || []).map(f => ({ ...f })))
+    }
   }
   for (const g of items.value) {
-    const oldList = g.id ? map.get(Number(g.id)) : undefined
-    if (oldList)
-      g.items = oldList
+    if (!g.id)
+      continue
+    const oldItems = itemMap.get(Number(g.id))
+    const oldFolders = folderMap.get(Number(g.id))
+    if (oldItems)
+      g.items = oldItems
+    if (oldFolders)
+      g.folders = oldFolders
+    rebuildGroupEntries(g)
   }
   refreshFilteredView()
 }
@@ -2942,6 +2971,7 @@ async function persistGroupsSortBatch(groups: ItemGroup[]): Promise<boolean> {
       it.itemIconGroupId = group.id as number
       it.sort = i + 1
     })
+    rebuildGroupEntries(group)
   }
   return true
 }
@@ -2995,6 +3025,64 @@ async function handleDragEnd(evt: any) {
   const fromGroup = isCrossGroup ? items.value.find(g => Number(g.id) === fromGroupId) : undefined
   if (!toGroup) {
     dragSnapshot = null
+    return
+  }
+
+  if (Array.isArray((toGroup as ItemGroup).entries)) {
+    // 统一网格（文件夹 + 站点）拖拽：同组重排或跨组移动站点，单事务提交
+    const draggedIsFolder = Boolean(evt?.item?.dataset?.folderId)
+    if (isCrossGroup && draggedIsFolder) {
+      await getList()
+      ms.warning(t('panelHome.folderCrossGroupDenied'))
+      dragSnapshot = null
+      return
+    }
+    if (fromGroup)
+      syncGroupArraysFromEntries(fromGroup)
+    syncGroupArraysFromEntries(toGroup)
+    if (fromGroup && isCrossGroup) {
+      for (const it of toGroup.items || []) {
+        if (Number(it.itemIconGroupId) !== toGroupId)
+          it.itemIconGroupId = toGroupId
+      }
+    }
+    isSavingSort.value = true
+    try {
+      const affected = fromGroup ? [toGroup, fromGroup] : [toGroup]
+      const payload = affected.map(gr => ({
+        groupId: Number(gr.id),
+        entries: (gr.entries || []).map(e => ({ type: e.type, id: e.id })),
+      }))
+      const res = await sortGroupEntries(payload)
+      if (res.code !== 0) {
+        ms.error(res.msg || t('common.saveFail'))
+        await getList()
+        return
+      }
+      for (const gr of affected) {
+        (gr.entries || []).forEach((e, i) => {
+          e.sort = i + 1
+          if (e.type === 'folder' && e.folder)
+            e.folder.sort = i + 1
+          else if (e.type === 'item' && e.item)
+            e.item.sort = i + 1
+        })
+      }
+      if (fromGroup)
+        ms.success(t('panelHome.movedToGroup', { name: toGroup.title || '' }))
+      else
+        ms.success(t('common.saveSuccess'))
+      refreshFilteredView()
+      nextTick(() => recalcCatalogDots())
+    }
+    catch {
+      ms.error(t('common.saveFail'))
+      await getList()
+    }
+    finally {
+      isSavingSort.value = false
+      dragSnapshot = null
+    }
     return
   }
 
@@ -5170,321 +5258,153 @@ onUnmounted(() => {
                     </div>
                   </div>
 
-                  <!-- 网站导航分组：详情卡片 / 小图标宫格（长按 350ms 即可组内或跨组拖拽排序） -->
+                  <!-- 网站导航分组：文件夹与站点图标统一网格混排，可自由拖拽排序（长按 350ms） -->
                   <div v-else>
-                    <!-- 详情卡片 -->
-                    <div v-if="panelState.panelConfig.iconStyle === PanelPanelConfigStyleEnum.info">
-                      <div class="sp-group-flow sp-icon-info-grid" :style="iconGridGapStyle">
-                        <VueDraggable
-                          v-if="!isFilteredView && itemGroup.folders && itemGroup.folders.length"
-                          v-model="itemGroup.folders"
-                          item-key="id"
-                          :animation="220"
-                          :delay="350"
-                          :delay-on-touch-only="false"
-                          :touch-start-threshold="6"
-                          :force-fallback="true"
-                          :fallback-on-body="true"
-                          :fallback-tolerance="4"
-                          fallback-class="sp-drag-fallback"
-                          ghost-class="sp-drag-ghost"
-                          chosen-class="sp-drag-chosen"
-                          drag-class="sp-drag-active"
-                          :data-group-id="itemGroup.id"
-                          class="sp-folder-inline"
-                          :disabled="!isLoggedIn || isFilteredView || isMobile || isSavingSort || multiSelectMode"
-                          @start="handleFolderDragStart"
-                          @end="handleFolderDragEnd"
+                    <VueDraggable
+                      v-if="itemGroup.entries"
+                      v-model="itemGroup.entries"
+                      item-key="key"
+                      :group="dragGroupName"
+                      :animation="220"
+                      :delay="350"
+                      :delay-on-touch-only="false"
+                      :touch-start-threshold="6"
+                      :force-fallback="true"
+                      :fallback-on-body="true"
+                      :fallback-tolerance="4"
+                      fallback-class="sp-drag-fallback"
+                      ghost-class="sp-drag-ghost"
+                      chosen-class="sp-drag-chosen"
+                      drag-class="sp-drag-active"
+                      :data-group-id="itemGroup.id"
+                      :class="[
+                        isInfoIconStyle ? 'sp-icon-info-grid' : 'sp-icon-compact-grid',
+                        itemGroup.entries.length === 0 && isDragging ? 'is-empty-dropzone' : '',
+                      ]"
+                      :style="iconGridGapStyle"
+                      :disabled="!isLoggedIn || isFilteredView || isMobile || isSavingSort || multiSelectMode"
+                      @choose="handleDragChoose"
+                      @unchoose="handleDragUnchoose"
+                      @start="handleDragStart"
+                      @end="handleDragEnd"
+                    >
+                      <template v-for="entry in itemGroup.entries" :key="entry.key">
+                        <div
+                          v-if="entry.type === 'folder' && entry.folder"
+                          class="sp-folder-tile"
+                          :class="{ 'is-folder-stack-target': dragStackFolderId === Number(entry.folder.id), 'is-renaming': renamingFolderId === Number(entry.folder.id) }"
+                          role="button"
+                          tabindex="0"
+                          :data-folder-id="entry.folder.id"
+                          :data-folder-group-id="itemGroup.id"
+                          :title="isLoggedIn ? `${entry.folder.title}（${(entry.folder.items || []).length}）· 双击改名` : `${entry.folder.title}（${(entry.folder.items || []).length}）`"
+                          :aria-label="`${$t('panelHome.folderOpen')}：${entry.folder.title}`"
+                          @click.stop="handleFolderTileClick($event, itemGroup, entry.folder)"
+                          @dblclick.stop="handleFolderTileDblClick($event, itemGroup, entry.folder)"
+                          @keydown.enter.prevent="handleFolderTileKeydown(itemGroup, entry.folder)"
+                          @keydown.space.prevent="handleFolderTileKeydown(itemGroup, entry.folder)"
                         >
-                          <div
-                            v-for="folder in itemGroup.folders"
-                            :key="`folder-info-${folder.id}`"
-                            class="sp-folder-tile"
-                            :class="{ 'is-folder-stack-target': dragStackFolderId === Number(folder.id), 'is-renaming': renamingFolderId === Number(folder.id) }"
-                            role="button"
-                            tabindex="0"
-                            :data-folder-id="folder.id"
-                            :data-folder-group-id="itemGroup.id"
-                            :title="isLoggedIn ? `${folder.title}（${(folder.items || []).length}）· 双击改名` : `${folder.title}（${(folder.items || []).length}）`"
-                            :aria-label="`${$t('panelHome.folderOpen')}：${folder.title}`"
-                            @click.stop="handleFolderTileClick($event, itemGroup, folder)"
-                            @dblclick.stop="handleFolderTileDblClick($event, itemGroup, folder)"
-                            @keydown.enter.prevent="handleFolderTileKeydown(itemGroup, folder)"
-                            @keydown.space.prevent="handleFolderTileKeydown(itemGroup, folder)"
-                          >
-                            <span class="sp-folder-mosaic" aria-hidden="true">
-                              <span v-if="!(folder.items || []).length" class="sp-folder-empty-glyph">
-                                <SvgIcon icon="lucide:folder" class="text-[24px]" />
+                          <span class="sp-folder-mosaic" aria-hidden="true">
+                            <span v-if="!(entry.folder.items || []).length" class="sp-folder-empty-glyph">
+                              <SvgIcon icon="lucide:folder" class="text-[24px]" />
+                            </span>
+                            <template v-else>
+                              <span v-for="n in 4" :key="n" class="sp-folder-cell">
+                                <ItemIcon
+                                  v-if="(entry.folder.items || [])[n - 1]"
+                                  :item-icon="(entry.folder.items || [])[n - 1]?.icon"
+                                  :size="24"
+                                  :eager="true"
+                                />
                               </span>
-                              <template v-else>
-                                <span v-for="n in 4" :key="n" class="sp-folder-cell">
-                                  <ItemIcon
-                                    v-if="(folder.items || [])[n - 1]"
-                                    :item-icon="(folder.items || [])[n - 1]?.icon"
-                                    :size="24"
-                                    :eager="true"
-                                  />
-                                </span>
-                              </template>
-                            </span>
-                            <input
-                              v-if="renamingFolderId === Number(folder.id)"
-                              v-model="renamingFolderTitle"
-                              class="sp-folder-rename-input"
-                              type="text"
-                              maxlength="60"
-                              @click.stop
-                              @dblclick.stop
-                              @keydown.enter.prevent="submitFolderRename(folder)"
-                              @keydown.esc.prevent="cancelFolderRename"
-                              @blur="submitFolderRename(folder)"
-                            >
-                            <span v-else class="sp-folder-name">{{ folder.title }}</span>
-                            <span
-                              v-if="isLoggedIn && renamingFolderId !== Number(folder.id)"
-                              class="sp-folder-edit-btn"
-                              role="button"
-                              :aria-label="$t('common.edit')"
-                              :title="$t('common.edit')"
-                              @click.stop="startRenameFolder(folder)"
-                            >
-                              <SvgIcon icon="lucide:square-pen" class="text-[11px]" />
-                            </span>
-                          </div>
-                        </VueDraggable>
-                        <div v-if="itemGroup.items" class="sp-group-flow-inner">
-                        <VueDraggable
-                          v-model="itemGroup.items"
-                          item-key="id"
-                          :group="dragGroupName"
-                          :animation="220"
-                          :delay="350"
-                          :delay-on-touch-only="false"
-                          :touch-start-threshold="6"
-                          :force-fallback="true"
-                          :fallback-on-body="true"
-                          :fallback-tolerance="4"
-                          fallback-class="sp-drag-fallback"
-                          ghost-class="sp-drag-ghost"
-                          chosen-class="sp-drag-chosen"
-                          drag-class="sp-drag-active"
-                          :data-group-id="itemGroup.id"
-                          class="sp-icon-info-grid sp-grid-contents"
-                          :class="itemGroup.items.length === 0 && isDragging ? 'is-empty-dropzone' : ''"
-                          :disabled="!isLoggedIn || isFilteredView || isMobile || isSavingSort || multiSelectMode"
-                          @choose="handleDragChoose"
-                          @unchoose="handleDragUnchoose"
-                          @start="handleDragStart"
-                          @end="handleDragEnd"
-                        >
-                          <a
-                            v-for="item in itemGroup.items"
-                            :key="item.id"
-                            :href="getSafeItemHref(resolveItemActiveUrl(item))"
-                            :tabindex="getSafeItemHref(resolveItemActiveUrl(item)) ? undefined : 0"
-                            :target="item.openMethod === 2 ? '_blank' : undefined"
-                            :rel="item.openMethod === 2 ? 'noopener noreferrer' : undefined"
-                            draggable="false"
-                            :aria-label="item.title"
-                            :data-item-id="item.id"
-                            :data-item-group-id="itemGroup.id"
-                            class="sp-item-focus-target sp-item-anchor"
-                            :class="{ 'is-multi-select': multiSelectMode, 'is-selected': isItemSelected(item.id), 'is-folder-stack-target': dragStackTargetId === Number(item.id) }"
-                            @click="(e) => handleItemAnchorClick(e, itemGroupIndex, item)"
-                            @dblclick="(e) => handleItemAnchorDblClick(e, item)"
-                            @keydown="(e) => handleItemKeydown(e, itemGroupIndex, item)"
-                            @contextmenu="(e) => handleContextMenu(e, itemGroupIndex, item)"
-                            @touchstart.passive="(e) => handleItemTouchStart(e, item)"
-                            @touchmove.passive="handleItemTouchMove"
-                            @touchend="handleItemTouchEnd"
-                            @touchcancel="handleItemTouchEnd"
+                            </template>
+                          </span>
+                          <input
+                            v-if="renamingFolderId === Number(entry.folder.id)"
+                            v-model="renamingFolderTitle"
+                            class="sp-folder-rename-input"
+                            type="text"
+                            maxlength="60"
+                            @click.stop
+                            @dblclick.stop
+                            @keydown.enter.prevent="submitFolderRename(entry.folder)"
+                            @keydown.esc.prevent="cancelFolderRename"
+                            @blur="submitFolderRename(entry.folder)"
                           >
-                            <span v-if="multiSelectMode" class="sp-multi-check" :class="{ 'is-selected': isItemSelected(item.id) }" aria-hidden="true">
-                              <SvgIcon v-if="isItemSelected(item.id)" icon="lucide:check" class="text-[12px]" />
-                            </span>
-                            <AppIcon
-                              class="cursor-pointer"
-                              :item-info="item"
-                              :icon-text-color="panelState.panelConfig.iconTextColor"
-                              :icon-text-info-hide-description="panelState.panelConfig.iconTextInfoHideDescription || false"
-                              :icon-text-icon-hide-title="panelState.panelConfig.iconTextIconHideTitle || false"
-                              :clean-mode="isCleanMode"
-                              :eager="itemGroupIndex === 0"
-                              :card-style="PanelPanelConfigStyleEnum.info"
-                            />
-                          </a>
-                        </VueDraggable>
-
-                        <button
-                          v-if="itemGroup.items.length === 0 && isLoggedIn && !isDragging"
-                          type="button"
-                          class="sp-empty-add-card"
-                          @click="handleAddItem(itemGroup.id)"
-                        >
-                          <SvgIcon icon="lucide:plus" class="text-[18px]" />
-                          <span>{{ t('common.add') }}</span>
-                        </button>
-                        </div>
-                      </div>
-                    </div>
-
-                    <!-- 极简小图标宫格 -->
-                    <div v-else>
-                      <div class="sp-group-flow sp-icon-compact-grid" :style="iconGridGapStyle">
-                        <VueDraggable
-                          v-if="!isFilteredView && itemGroup.folders && itemGroup.folders.length"
-                          v-model="itemGroup.folders"
-                          item-key="id"
-                          :animation="220"
-                          :delay="350"
-                          :delay-on-touch-only="false"
-                          :touch-start-threshold="6"
-                          :force-fallback="true"
-                          :fallback-on-body="true"
-                          :fallback-tolerance="4"
-                          fallback-class="sp-drag-fallback"
-                          ghost-class="sp-drag-ghost"
-                          chosen-class="sp-drag-chosen"
-                          drag-class="sp-drag-active"
-                          :data-group-id="itemGroup.id"
-                          class="sp-folder-inline"
-                          :disabled="!isLoggedIn || isFilteredView || isMobile || isSavingSort || multiSelectMode"
-                          @start="handleFolderDragStart"
-                          @end="handleFolderDragEnd"
-                        >
-                          <div
-                            v-for="folder in itemGroup.folders"
-                            :key="`folder-grid-${folder.id}`"
-                            class="sp-folder-tile"
-                            :class="{ 'is-folder-stack-target': dragStackFolderId === Number(folder.id), 'is-renaming': renamingFolderId === Number(folder.id) }"
+                          <span v-else class="sp-folder-name">{{ entry.folder.title }}</span>
+                          <span
+                            v-if="isLoggedIn && renamingFolderId !== Number(entry.folder.id)"
+                            class="sp-folder-edit-btn"
                             role="button"
-                            tabindex="0"
-                            :data-folder-id="folder.id"
-                            :data-folder-group-id="itemGroup.id"
-                            :title="isLoggedIn ? `${folder.title}（${(folder.items || []).length}）· 双击改名` : `${folder.title}（${(folder.items || []).length}）`"
-                            :aria-label="`${$t('panelHome.folderOpen')}：${folder.title}`"
-                            @click.stop="handleFolderTileClick($event, itemGroup, folder)"
-                            @dblclick.stop="handleFolderTileDblClick($event, itemGroup, folder)"
-                            @keydown.enter.prevent="handleFolderTileKeydown(itemGroup, folder)"
-                            @keydown.space.prevent="handleFolderTileKeydown(itemGroup, folder)"
+                            :aria-label="$t('common.edit')"
+                            :title="$t('common.edit')"
+                            @click.stop="startRenameFolder(entry.folder)"
                           >
-                            <span class="sp-folder-mosaic" aria-hidden="true">
-                              <span v-if="!(folder.items || []).length" class="sp-folder-empty-glyph">
-                                <SvgIcon icon="lucide:folder" class="text-[24px]" />
-                              </span>
-                              <template v-else>
-                                <span v-for="n in 4" :key="n" class="sp-folder-cell">
-                                  <ItemIcon
-                                    v-if="(folder.items || [])[n - 1]"
-                                    :item-icon="(folder.items || [])[n - 1]?.icon"
-                                    :size="24"
-                                    :eager="true"
-                                  />
-                                </span>
-                              </template>
-                            </span>
-                            <input
-                              v-if="renamingFolderId === Number(folder.id)"
-                              v-model="renamingFolderTitle"
-                              class="sp-folder-rename-input"
-                              type="text"
-                              maxlength="60"
-                              @click.stop
-                              @dblclick.stop
-                              @keydown.enter.prevent="submitFolderRename(folder)"
-                              @keydown.esc.prevent="cancelFolderRename"
-                              @blur="submitFolderRename(folder)"
-                            >
-                            <span v-else class="sp-folder-name">{{ folder.title }}</span>
-                            <span
-                              v-if="isLoggedIn && renamingFolderId !== Number(folder.id)"
-                              class="sp-folder-edit-btn"
-                              role="button"
-                              :aria-label="$t('common.edit')"
-                              :title="$t('common.edit')"
-                              @click.stop="startRenameFolder(folder)"
-                            >
-                              <SvgIcon icon="lucide:square-pen" class="text-[11px]" />
-                            </span>
-                          </div>
-                        </VueDraggable>
-                        <div v-if="itemGroup.items" class="sp-group-flow-inner">
-                        <VueDraggable
-                          v-model="itemGroup.items"
-                          item-key="id"
-                          :group="dragGroupName"
-                          :animation="220"
-                          :delay="350"
-                          :delay-on-touch-only="false"
-                          :touch-start-threshold="6"
-                          :force-fallback="true"
-                          :fallback-on-body="true"
-                          :fallback-tolerance="4"
-                          fallback-class="sp-drag-fallback"
-                          ghost-class="sp-drag-ghost"
-                          chosen-class="sp-drag-chosen"
-                          drag-class="sp-drag-active"
-                          :data-group-id="itemGroup.id"
-                          class="sp-icon-compact-grid sp-grid-contents"
-                          :class="itemGroup.items.length === 0 && isDragging ? 'is-empty-dropzone' : ''"
-                          :disabled="!isLoggedIn || isFilteredView || isMobile || isSavingSort || multiSelectMode"
-                          @choose="handleDragChoose"
-                          @unchoose="handleDragUnchoose"
-                          @start="handleDragStart"
-                          @end="handleDragEnd"
-                        >
-                          <a
-                            v-for="item in itemGroup.items"
-                            :key="item.id"
-                            :href="getSafeItemHref(resolveItemActiveUrl(item))"
-                            :tabindex="getSafeItemHref(resolveItemActiveUrl(item)) ? undefined : 0"
-                            :target="item.openMethod === 2 ? '_blank' : undefined"
-                            :rel="item.openMethod === 2 ? 'noopener noreferrer' : undefined"
-                            draggable="false"
-                            :aria-label="item.title"
-                            :data-item-id="item.id"
-                            :data-item-group-id="itemGroup.id"
-                            class="sp-item-focus-target sp-item-anchor"
-                            :class="{ 'is-multi-select': multiSelectMode, 'is-selected': isItemSelected(item.id), 'is-folder-stack-target': dragStackTargetId === Number(item.id) }"
-                            @click="(e) => handleItemAnchorClick(e, itemGroupIndex, item)"
-                            @dblclick="(e) => handleItemAnchorDblClick(e, item)"
-                            @keydown="(e) => handleItemKeydown(e, itemGroupIndex, item)"
-                            @contextmenu="(e) => handleContextMenu(e, itemGroupIndex, item)"
-                            @touchstart.passive="(e) => handleItemTouchStart(e, item)"
-                            @touchmove.passive="handleItemTouchMove"
-                            @touchend="handleItemTouchEnd"
-                            @touchcancel="handleItemTouchEnd"
-                          >
-                            <span v-if="multiSelectMode" class="sp-multi-check" :class="{ 'is-selected': isItemSelected(item.id) }" aria-hidden="true">
-                              <SvgIcon v-if="isItemSelected(item.id)" icon="lucide:check" class="text-[12px]" />
-                            </span>
-                            <AppIcon
-                              class="cursor-pointer"
-                              :item-info="item"
-                              :size="isMobile ? 64 : 60"
-                              :icon-text-color="panelState.panelConfig.iconTextColor"
-                              :icon-text-info-hide-description="panelState.panelConfig.iconTextInfoHideDescription || false"
-                              :icon-text-icon-hide-title="panelState.panelConfig.iconTextIconHideTitle || false"
-                              :clean-mode="isCleanMode"
-                              :eager="itemGroupIndex === 0"
-                              :card-style="PanelPanelConfigStyleEnum.icon"
-                            />
-                          </a>
-                        </VueDraggable>
-
-                        <button
-                          v-if="itemGroup.items.length === 0 && isLoggedIn && !isDragging"
-                          type="button"
-                          class="sp-empty-add-tile"
-                          :title="t('common.add')"
-                          :aria-label="t('common.add')"
-                          @click="handleAddItem(itemGroup.id)"
-                        >
-                          <SvgIcon icon="lucide:plus" class="text-[20px]" />
-                        </button>
+                            <SvgIcon icon="lucide:square-pen" class="text-[11px]" />
+                          </span>
                         </div>
-                      </div>
-                    </div>
+                        <a
+                          v-else-if="entry.item"
+                          :href="getSafeItemHref(resolveItemActiveUrl(entry.item))"
+                          :tabindex="getSafeItemHref(resolveItemActiveUrl(entry.item)) ? undefined : 0"
+                          :target="entry.item.openMethod === 2 ? '_blank' : undefined"
+                          :rel="entry.item.openMethod === 2 ? 'noopener noreferrer' : undefined"
+                          draggable="false"
+                          :aria-label="entry.item.title"
+                          :data-item-id="entry.item.id"
+                          :data-item-group-id="itemGroup.id"
+                          class="sp-item-focus-target sp-item-anchor"
+                          :class="{ 'is-multi-select': multiSelectMode, 'is-selected': isItemSelected(entry.item.id), 'is-folder-stack-target': dragStackTargetId === Number(entry.item.id) }"
+                          @click="(e) => handleItemAnchorClick(e, itemGroupIndex, entry.item)"
+                          @dblclick="(e) => handleItemAnchorDblClick(e, entry.item)"
+                          @keydown="(e) => handleItemKeydown(e, itemGroupIndex, entry.item)"
+                          @contextmenu="(e) => handleContextMenu(e, itemGroupIndex, entry.item)"
+                          @touchstart.passive="(e) => handleItemTouchStart(e, entry.item)"
+                          @touchmove.passive="handleItemTouchMove"
+                          @touchend="handleItemTouchEnd"
+                          @touchcancel="handleItemTouchEnd"
+                        >
+                          <span v-if="multiSelectMode" class="sp-multi-check" :class="{ 'is-selected': isItemSelected(entry.item.id) }" aria-hidden="true">
+                            <SvgIcon v-if="isItemSelected(entry.item.id)" icon="lucide:check" class="text-[12px]" />
+                          </span>
+                          <AppIcon
+                            v-if="isInfoIconStyle"
+                            class="cursor-pointer"
+                            :item-info="entry.item"
+                            :icon-text-color="panelState.panelConfig.iconTextColor"
+                            :icon-text-info-hide-description="panelState.panelConfig.iconTextInfoHideDescription || false"
+                            :icon-text-icon-hide-title="panelState.panelConfig.iconTextIconHideTitle || false"
+                            :clean-mode="isCleanMode"
+                            :eager="itemGroupIndex === 0"
+                            :card-style="PanelPanelConfigStyleEnum.info"
+                          />
+                          <AppIcon
+                            v-else
+                            class="cursor-pointer"
+                            :item-info="entry.item"
+                            :size="isMobile ? 64 : 60"
+                            :icon-text-color="panelState.panelConfig.iconTextColor"
+                            :icon-text-info-hide-description="panelState.panelConfig.iconTextInfoHideDescription || false"
+                            :icon-text-icon-hide-title="panelState.panelConfig.iconTextIconHideTitle || false"
+                            :clean-mode="isCleanMode"
+                            :eager="itemGroupIndex === 0"
+                            :card-style="PanelPanelConfigStyleEnum.icon"
+                          />
+                        </a>
+                      </template>
+                    </VueDraggable>
+
+                    <button
+                      v-if="itemGroup.entries && itemGroup.entries.length === 0 && isLoggedIn && !isDragging"
+                      type="button"
+                      :class="isInfoIconStyle ? 'sp-empty-add-card' : 'sp-empty-add-tile'"
+                      :title="t('common.add')"
+                      :aria-label="t('common.add')"
+                      @click="handleAddItem(itemGroup.id)"
+                    >
+                      <SvgIcon icon="lucide:plus" :class="isInfoIconStyle ? 'text-[18px]' : 'text-[20px]'" />
+                      <span v-if="isInfoIconStyle">{{ t('common.add') }}</span>
+                    </button>
                   </div>
                 </div>
               </Transition>
@@ -6082,12 +6002,6 @@ onUnmounted(() => {
 }
 
 /* 二级文件夹：磁贴并入站点网格流（display:contents 展平内层） */
-.sp-group-flow > .sp-folder-inline,
-.sp-group-flow > .sp-group-flow-inner,
-.sp-group-flow .sp-grid-contents {
-  display: contents;
-}
-
 .sp-folder-tile {
   position: relative;
   display: flex;
@@ -6213,7 +6127,7 @@ onUnmounted(() => {
 }
 
 /* 详情卡片风格下文件夹磁贴按卡片宽度横向排布 */
-.sp-group-flow.sp-icon-info-grid .sp-folder-tile {
+.sp-icon-info-grid .sp-folder-tile {
   flex-direction: row;
   justify-content: flex-start;
   justify-self: stretch;
@@ -6224,7 +6138,7 @@ onUnmounted(() => {
   background: var(--sp-surface, rgba(255, 255, 255, 0.72));
 }
 
-.sp-group-flow.sp-icon-info-grid .sp-folder-rename-input {
+.sp-icon-info-grid .sp-folder-rename-input {
   width: auto;
   flex: 1;
   min-width: 0;

@@ -683,6 +683,7 @@
     "folderCount": "{count}",
     "folderDropCreated": "Created folder \"{title}\" with 2 items",
     "folderDropMoved": "Moved into folder \"{name}\"",
+    "folderCrossGroupDenied": "Folders cannot be moved to another group",
     "frequentTitle": "Frequently Used",
     "frequentSortHint": "Sorted by most recent visit",
     "frequentExpand": "Expand frequently used",

@@ -261,3 +261,98 @@ func (a *Folder) Sort(c *gin.Context) {
 	}
 	apiReturn.SuccessData(c, gin.H{"sorted": len(ids)})
 }
+
+type groupSortEntry struct {
+	Type string `json:"type"`
+	Id   uint   `json:"id"`
+}
+
+type groupSortGroup struct {
+	GroupId uint             `json:"groupId"`
+	Entries []groupSortEntry `json:"entries"`
+}
+
+type groupSortEntriesRequest struct {
+	Groups []groupSortGroup `json:"groups"`
+}
+
+// SortGroupEntries 统一保存分组网格顺序（文件夹与站点混排，可同时跨组移动站点）：entries 顺序写入 sort 1..N
+func (a *Folder) SortGroupEntries(c *gin.Context) {
+	req := groupSortEntriesRequest{}
+	if err := c.ShouldBindBodyWith(&req, binding.JSON); err != nil {
+		apiReturn.ErrorParamFomat(c, err.Error())
+		return
+	}
+	if len(req.Groups) == 0 || len(req.Groups) > 4 {
+		apiReturn.ErrorParamFomat(c, "groups is required")
+		return
+	}
+	userInfo, _ := base.GetCurrentUserInfo(c)
+	txErr := global.Db.Transaction(func(tx *gorm.DB) error {
+		for _, gr := range req.Groups {
+			if gr.GroupId == 0 {
+				return errors.New("invalid group")
+			}
+			if len(gr.Entries) > 3000 {
+				return errors.New("too many entries")
+			}
+			var group models.ItemIconGroup
+			if err := tx.Where("id = ? AND user_id = ?", gr.GroupId, userInfo.ID).First(&group).Error; err != nil {
+				if errors.Is(err, gorm.ErrRecordNotFound) {
+					return errors.New("group no access")
+				}
+				return err
+			}
+			seen := make(map[string]bool, len(gr.Entries))
+			for i, ent := range gr.Entries {
+				if ent.Id == 0 {
+					continue
+				}
+				key := ent.Type + ":" + fmt.Sprint(ent.Id)
+				if seen[key] {
+					return errors.New("duplicate entry")
+				}
+				seen[key] = true
+				switch ent.Type {
+				case "folder":
+					res := tx.Model(&models.ItemIconFolder{}).
+						Where("id = ? AND user_id = ? AND group_id = ?", ent.Id, userInfo.ID, gr.GroupId).
+						Update("sort", i+1)
+					if res.Error != nil {
+						return res.Error
+					}
+					if res.RowsAffected == 0 {
+						return errors.New("folder not found")
+					}
+				case "item":
+					res := tx.Model(&models.ItemIcon{}).
+						Where("id = ? AND user_id = ?", ent.Id, userInfo.ID).
+						Updates(map[string]interface{}{
+							"item_icon_group_id": gr.GroupId,
+							"folder_id":          0,
+							"sort":               i + 1,
+						})
+					if res.Error != nil {
+						return res.Error
+					}
+					if res.RowsAffected == 0 {
+						return errors.New("item not found")
+					}
+				}
+			}
+		}
+		return nil
+	})
+	if txErr != nil {
+		switch txErr.Error() {
+		case "group no access", "folder not found", "item not found":
+			apiReturn.ErrorDataNotFound(c)
+		case "duplicate entry", "invalid group", "too many entries":
+			apiReturn.ErrorParamFomat(c, txErr.Error())
+		default:
+			apiReturn.ErrorDatabase(c, txErr.Error())
+		}
+		return
+	}
+	apiReturn.SuccessData(c, gin.H{"groups": len(req.Groups)})
+}

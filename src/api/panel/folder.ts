@@ -33,3 +33,15 @@ export function sortFolders(groupId: number, ids: number[]) {
     data: { groupId, ids },
   })
 }
+
+export interface GroupEntryOrder {
+  groupId: number
+  entries: Array<{ type: 'folder' | 'item', id: number }>
+}
+
+export function sortGroupEntries(groups: GroupEntryOrder[]) {
+  return post<{ groups: number }>({
+    url: '/panel/group/sortEntries',
+    data: { groups },
+  })
+}

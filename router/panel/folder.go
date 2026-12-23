@@ -16,5 +16,6 @@ func InitFolder(router *gin.RouterGroup) {
 		r.POST("/panel/folder/delete", folder.Delete)
 		r.POST("/panel/folder/moveItems", folder.MoveItems)
 		r.POST("/panel/folder/sort", folder.Sort)
+		r.POST("/panel/group/sortEntries", folder.SortGroupEntries)
 	}
 }
