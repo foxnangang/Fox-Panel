@@ -2545,11 +2545,12 @@ function setSortingCursor(active: boolean) {
 
 // 拖动叠放：把一个站点拖到另一个站点上悬停约 0.55 秒后松手，自动建文件夹并放入这两个站点
 const dragStackTargetId = ref<number | null>(null)
+const dragStackFolderId = ref<number | null>(null)
 let dragTrackEnabled = false
-let dragRectMap: Array<{ id: number, groupId: number, rect: DOMRect }> = []
+let dragRectMap: Array<{ id: number, groupId: number, rect: DOMRect, kind: 'item' | 'folder' }> = []
 let draggingItemId = 0
 let draggingGroupId = 0
-let dragHoverCandidateId: number | null = null
+let dragHoverCandidateId: string | null = null
 let dragHoverTimer: ReturnType<typeof setTimeout> | null = null
 const DRAG_STACK_HOVER_MS = 550
 
@@ -2564,6 +2565,7 @@ function resetDragStackState() {
   clearDragHoverTimer()
   dragHoverCandidateId = null
   dragStackTargetId.value = null
+  dragStackFolderId.value = null
   dragRectMap = []
   draggingItemId = 0
   draggingGroupId = 0
@@ -2577,7 +2579,9 @@ function findStackTargetAt(x: number, y: number) {
   if (!draggingItemId || !draggingGroupId)
     return null
   for (const entry of dragRectMap) {
-    if (entry.id === draggingItemId || entry.groupId !== draggingGroupId)
+    if (entry.groupId !== draggingGroupId)
+      continue
+    if (entry.kind === 'item' && entry.id === draggingItemId)
       continue
     const r = entry.rect
     if (x >= r.left && x <= r.right && y >= r.top && y <= r.bottom)
@@ -2595,16 +2599,24 @@ function handleDragPointerMove(e: PointerEvent) {
       clearDragHoverTimer()
       dragHoverCandidateId = null
       dragStackTargetId.value = null
+      dragStackFolderId.value = null
     }
     return
   }
-  if (hit.id !== dragHoverCandidateId) {
+  const hitKey = `${hit.kind}-${hit.id}`
+  if (hitKey !== dragHoverCandidateId) {
     clearDragHoverTimer()
-    dragHoverCandidateId = hit.id
+    dragHoverCandidateId = hitKey
     dragStackTargetId.value = null
+    dragStackFolderId.value = null
+    const targetKind = hit.kind
     const targetId = hit.id
     dragHoverTimer = setTimeout(() => {
-      if (dragHoverCandidateId === targetId)
+      if (dragHoverCandidateId !== hitKey)
+        return
+      if (targetKind === 'folder')
+        dragStackFolderId.value = targetId
+      else
         dragStackTargetId.value = targetId
     }, DRAG_STACK_HOVER_MS)
   }
@@ -2621,10 +2633,39 @@ function initDragStackTracking(evt: any) {
     const id = Number(el.dataset.itemId || 0)
     const gid = Number(el.dataset.itemGroupId || 0)
     if (id && gid && id !== draggingItemId && gid === draggingGroupId)
-      dragRectMap.push({ id, groupId: gid, rect: el.getBoundingClientRect() })
+      dragRectMap.push({ id, groupId: gid, rect: el.getBoundingClientRect(), kind: 'item' })
+  })
+  document.querySelectorAll<HTMLElement>('[data-folder-id][data-folder-group-id]').forEach((el) => {
+    const id = Number(el.dataset.folderId || 0)
+    const gid = Number(el.dataset.folderGroupId || 0)
+    if (id && gid && gid === draggingGroupId)
+      dragRectMap.push({ id, groupId: gid, rect: el.getBoundingClientRect(), kind: 'folder' })
   })
   window.addEventListener('pointermove', handleDragPointerMove, true)
   dragTrackEnabled = true
+}
+
+async function handleStackDropIntoFolder(sourceId: number, folderId: number) {
+  restoreDragSnapshot()
+  const folder = items.value.flatMap(g => g.folders || []).find(f => Number(f.id) === folderId)
+  const folderTitle = folder?.title || ''
+  isSavingSort.value = true
+  try {
+    const res = await moveItemsToFolder([sourceId], folderId)
+    if (res.code !== 0) {
+      ms.error(res.msg || t('common.operationFailed'))
+      return
+    }
+    ms.success(t('panelHome.folderDropMoved', { name: folderTitle }))
+    await getList()
+    nextTick(() => recalcCatalogDots())
+  }
+  catch {
+    ms.error(t('common.operationFailed'))
+  }
+  finally {
+    isSavingSort.value = false
+  }
 }
 
 async function handleStackDropToFolder(sourceId: number, targetId: number) {
@@ -2766,6 +2807,7 @@ async function persistGroupsSortBatch(groups: ItemGroup[]): Promise<boolean> {
 
 async function handleDragEnd(evt: any) {
   const stackTargetId = dragStackTargetId.value
+  const stackFolderId = dragStackFolderId.value
   const stackSourceId = draggingItemId
   resetDragStackState()
   setSortingCursor(false)
@@ -2782,6 +2824,12 @@ async function handleDragEnd(evt: any) {
   }
 
   await nextTick()
+
+  if (stackFolderId && stackSourceId) {
+    await handleStackDropIntoFolder(stackSourceId, stackFolderId)
+    dragSnapshot = null
+    return
+  }
 
   if (stackTargetId && stackSourceId) {
     await handleStackDropToFolder(stackSourceId, stackTargetId)
@@ -4993,6 +5041,9 @@ onUnmounted(() => {
                         :key="`folder-${folder.id}`"
                         type="button"
                         class="sp-folder-tile"
+                        :class="{ 'is-folder-stack-target': dragStackFolderId === Number(folder.id) }"
+                        :data-folder-id="folder.id"
+                        :data-folder-group-id="itemGroup.id"
                         :title="`${folder.title}（${(folder.items || []).length}）`"
                         :aria-label="`${$t('panelHome.folderOpen')}：${folder.title}`"
                         @click.stop="openFolderModal(itemGroup, folder)"
@@ -5794,6 +5845,13 @@ onUnmounted(() => {
   background: var(--sp-hover-bg, rgba(128, 128, 128, 0.14));
   border-color: var(--sp-border, rgba(128, 128, 128, 0.28));
   transform: translateY(-1px);
+}
+
+.sp-folder-tile.is-folder-stack-target {
+  outline: 2px dashed var(--sp-accent);
+  outline-offset: 2px;
+  background: color-mix(in srgb, var(--sp-accent) 14%, transparent);
+  transform: scale(1.06);
 }
 
 .sp-folder-mosaic {

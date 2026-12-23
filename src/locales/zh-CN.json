@@ -682,6 +682,7 @@
     "folderOpen": "打开文件夹",
     "folderCount": "{count} 项",
     "folderDropCreated": "已叠放创建文件夹「{title}」（含 2 个站点），拖动悬停可叠放站点",
+    "folderDropMoved": "已移入文件夹「{name}」",
     "frequentTitle": "我常用",
     "frequentSortHint": "按最近访问排序",
     "frequentExpand": "展开我常用",

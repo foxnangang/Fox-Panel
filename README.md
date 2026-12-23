@@ -2,7 +2,7 @@
 
 轻量、自托管的网站导航与网页收藏面板。单二进制、零外部依赖，默认 SQLite，部署即用。
 
-当前版本 **v1.2.11**。
+当前版本 **v1.2.12**。
 
 ---
 
@@ -28,8 +28,8 @@
 发行包 `fox-panel-<版本>-linux-amd64.tar.gz`（或 `arm64`），内含静态二进制、种子数据和安装脚本：
 
 ```bash
-tar xzf fox-panel-1.2.11-linux-amd64.tar.gz
-cd fox-panel-1.2.11-linux-amd64
+tar xzf fox-panel-1.2.12-linux-amd64.tar.gz
+cd fox-panel-1.2.12-linux-amd64
 sudo sh deploy/install.sh            # 默认装到 /opt/fox-panel，用户 foxpanel，监听 127.0.0.1:3005
 ```
 
@@ -57,7 +57,7 @@ systemctl start fox-panel
 ```yaml
 services:
   fox-panel:
-    image: fox-panel:1.2.11
+    image: fox-panel:1.2.12
     container_name: fox-panel
     restart: unless-stopped
     ports:
@@ -82,13 +82,13 @@ docker logs -f fox-panel
 - **命令行**：
 
 ```bash
-docker load -i fox-panel-1.2.11-image.tar
+docker load -i fox-panel-1.2.12-image.tar
 ```
 
 ### 从源码构建
 
 ```bash
-docker build -t fox-panel:1.2.11 .
+docker build -t fox-panel:1.2.12 .
 ```
 
 本机交叉编译（不需要在服务器装 Go / Node）见 [docs/维护手册.md](./docs/维护手册.md)；打 Linux 原生发行包用 `sh scripts/package-linux.sh [amd64|arm64]`。
@@ -138,7 +138,7 @@ data/
 
 ## 版本与升级
 
-版本线独立管理，从 `v1.0.0` 起，当前 `v1.2.11`。版本号单一来源是 `package.json`（构建时自动同步到 `assets/version` 与 `.env`）。升级与回滚方式见 [docs/维护手册.md](./docs/维护手册.md)。
+版本线独立管理，从 `v1.0.0` 起，当前 `v1.2.12`。版本号单一来源是 `package.json`（构建时自动同步到 `assets/version` 与 `.env`）。升级与回滚方式见 [docs/维护手册.md](./docs/维护手册.md)。
 
 ## 目录结构
 
