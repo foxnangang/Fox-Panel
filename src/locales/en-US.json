@@ -681,6 +681,7 @@
     "folderEmpty": "This folder is empty",
     "folderOpen": "Open folder",
     "folderCount": "{count}",
+    "folderDropCreated": "Created folder \"{title}\" with 2 items",
     "frequentTitle": "Frequently Used",
     "frequentSortHint": "Sorted by most recent visit",
     "frequentExpand": "Expand frequently used",

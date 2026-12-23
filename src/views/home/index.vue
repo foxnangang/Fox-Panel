@@ -596,6 +596,7 @@ function clearPendingItemClick() {
 }
 
 function cancelPendingSortableDrag() {
+  resetDragStackState()
   if (isCancellingSortableDrag || typeof document === 'undefined')
     return
   const shouldCancel = isPrimaryPointerDown || dragChosenActive || isDragging.value || isGroupDragging.value
@@ -2542,6 +2543,131 @@ function setSortingCursor(active: boolean) {
   document.body.classList.toggle('sp-is-sorting', active)
 }
 
+// 拖动叠放：把一个站点拖到另一个站点上悬停约 0.55 秒后松手，自动建文件夹并放入这两个站点
+const dragStackTargetId = ref<number | null>(null)
+let dragTrackEnabled = false
+let dragRectMap: Array<{ id: number, groupId: number, rect: DOMRect }> = []
+let draggingItemId = 0
+let draggingGroupId = 0
+let dragHoverCandidateId: number | null = null
+let dragHoverTimer: ReturnType<typeof setTimeout> | null = null
+const DRAG_STACK_HOVER_MS = 550
+
+function clearDragHoverTimer() {
+  if (dragHoverTimer) {
+    clearTimeout(dragHoverTimer)
+    dragHoverTimer = null
+  }
+}
+
+function resetDragStackState() {
+  clearDragHoverTimer()
+  dragHoverCandidateId = null
+  dragStackTargetId.value = null
+  dragRectMap = []
+  draggingItemId = 0
+  draggingGroupId = 0
+  if (dragTrackEnabled && typeof window !== 'undefined') {
+    window.removeEventListener('pointermove', handleDragPointerMove, true)
+    dragTrackEnabled = false
+  }
+}
+
+function findStackTargetAt(x: number, y: number) {
+  if (!draggingItemId || !draggingGroupId)
+    return null
+  for (const entry of dragRectMap) {
+    if (entry.id === draggingItemId || entry.groupId !== draggingGroupId)
+      continue
+    const r = entry.rect
+    if (x >= r.left && x <= r.right && y >= r.top && y <= r.bottom)
+      return entry
+  }
+  return null
+}
+
+function handleDragPointerMove(e: PointerEvent) {
+  if (!isDragging.value)
+    return
+  const hit = findStackTargetAt(e.clientX, e.clientY)
+  if (!hit) {
+    if (dragHoverCandidateId !== null) {
+      clearDragHoverTimer()
+      dragHoverCandidateId = null
+      dragStackTargetId.value = null
+    }
+    return
+  }
+  if (hit.id !== dragHoverCandidateId) {
+    clearDragHoverTimer()
+    dragHoverCandidateId = hit.id
+    dragStackTargetId.value = null
+    const targetId = hit.id
+    dragHoverTimer = setTimeout(() => {
+      if (dragHoverCandidateId === targetId)
+        dragStackTargetId.value = targetId
+    }, DRAG_STACK_HOVER_MS)
+  }
+}
+
+function initDragStackTracking(evt: any) {
+  resetDragStackState()
+  draggingItemId = Number(evt?.item?.dataset?.itemId || 0)
+  draggingGroupId = Number(evt?.from?.dataset?.groupId || 0)
+  if (!draggingItemId || !draggingGroupId || typeof document === 'undefined' || typeof window === 'undefined')
+    return
+  dragRectMap = []
+  document.querySelectorAll<HTMLElement>('[data-item-id][data-item-group-id]').forEach((el) => {
+    const id = Number(el.dataset.itemId || 0)
+    const gid = Number(el.dataset.itemGroupId || 0)
+    if (id && gid && id !== draggingItemId && gid === draggingGroupId)
+      dragRectMap.push({ id, groupId: gid, rect: el.getBoundingClientRect() })
+  })
+  window.addEventListener('pointermove', handleDragPointerMove, true)
+  dragTrackEnabled = true
+}
+
+async function handleStackDropToFolder(sourceId: number, targetId: number) {
+  restoreDragSnapshot()
+  const findEntry = (id: number) => {
+    for (const g of items.value) {
+      for (const it of g.items || []) {
+        if (Number(it.id) === id)
+          return { item: it, group: g }
+      }
+    }
+    return null
+  }
+  const src = findEntry(sourceId)
+  const tgt = findEntry(targetId)
+  if (!src || !tgt || !src.group.id || Number(src.group.id) !== Number(tgt.group.id))
+    return
+  const groupId = Number(src.group.id)
+  const title = String(tgt.item.title || '').trim().slice(0, 60) || '文件夹'
+  isSavingSort.value = true
+  try {
+    const created = await saveFolder({ groupId, title })
+    if (created.code !== 0 || !created.data?.id) {
+      ms.error(created.msg || t('common.operationFailed'))
+      return
+    }
+    const res = await moveItemsToFolder([sourceId, targetId], Number(created.data.id))
+    if (res.code !== 0) {
+      ms.error(res.msg || t('common.operationFailed'))
+      return
+    }
+    ms.success(t('panelHome.folderDropCreated', { title }))
+    await getList()
+    nextTick(() => recalcCatalogDots())
+  }
+  catch {
+    ms.error(t('common.operationFailed'))
+  }
+  finally {
+    isSavingSort.value = false
+  }
+}
+
 function handleDragChoose() {
   clearPendingItemClick()
   // 若鼠标已松开或页面已失焦/隐藏（例如新开窗口抢占焦点导致丢 mouseup），立即中止幽灵拖拽态
@@ -2566,7 +2692,7 @@ function handleDragUnchoose() {
   dragStartedDuringChoose = false
 }
 
-function handleDragStart() {
+function handleDragStart(evt?: any) {
   clearPendingItemClick()
   dragStartedDuringChoose = true
   dragSnapshot = items.value.map(g => ({
@@ -2580,6 +2706,7 @@ function handleDragStart() {
   dropdownShow.value = false
   isDragging.value = true
   setSortingCursor(true)
+  initDragStackTracking(evt)
 }
 
 function restoreDragSnapshot() {
@@ -2638,6 +2765,9 @@ async function persistGroupsSortBatch(groups: ItemGroup[]): Promise<boolean> {
 }
 
 async function handleDragEnd(evt: any) {
+  const stackTargetId = dragStackTargetId.value
+  const stackSourceId = draggingItemId
+  resetDragStackState()
   setSortingCursor(false)
   if (dragResetTimer)
     clearTimeout(dragResetTimer)
@@ -2652,6 +2782,12 @@ async function handleDragEnd(evt: any) {
   }
 
   await nextTick()
+
+  if (stackTargetId && stackSourceId) {
+    await handleStackDropToFolder(stackSourceId, stackTargetId)
+    dragSnapshot = null
+    return
+  }
 
   const fromGroupId = Number(evt?.from?.dataset?.groupId || 0)
   const toGroupId = Number(evt?.to?.dataset?.groupId || 0)
@@ -4913,8 +5049,10 @@ onUnmounted(() => {
                             :rel="item.openMethod === 2 ? 'noopener noreferrer' : undefined"
                             draggable="false"
                             :aria-label="item.title"
+                            :data-item-id="item.id"
+                            :data-item-group-id="itemGroup.id"
                             class="sp-item-focus-target sp-item-anchor"
-                            :class="{ 'is-multi-select': multiSelectMode, 'is-selected': isItemSelected(item.id) }"
+                            :class="{ 'is-multi-select': multiSelectMode, 'is-selected': isItemSelected(item.id), 'is-folder-stack-target': dragStackTargetId === Number(item.id) }"
                             @click="(e) => handleItemAnchorClick(e, itemGroupIndex, item)"
                             @dblclick="(e) => handleItemAnchorDblClick(e, item)"
                             @keydown="(e) => handleItemKeydown(e, itemGroupIndex, item)"
@@ -4989,8 +5127,10 @@ onUnmounted(() => {
                             :rel="item.openMethod === 2 ? 'noopener noreferrer' : undefined"
                             draggable="false"
                             :aria-label="item.title"
+                            :data-item-id="item.id"
+                            :data-item-group-id="itemGroup.id"
                             class="sp-item-focus-target sp-item-anchor"
-                            :class="{ 'is-multi-select': multiSelectMode, 'is-selected': isItemSelected(item.id) }"
+                            :class="{ 'is-multi-select': multiSelectMode, 'is-selected': isItemSelected(item.id), 'is-folder-stack-target': dragStackTargetId === Number(item.id) }"
                             @click="(e) => handleItemAnchorClick(e, itemGroupIndex, item)"
                             @dblclick="(e) => handleItemAnchorDblClick(e, item)"
                             @keydown="(e) => handleItemKeydown(e, itemGroupIndex, item)"
@@ -5482,6 +5622,15 @@ onUnmounted(() => {
   background: var(--sp-accent);
   border-color: var(--sp-accent);
   color: #fff;
+}
+
+.sp-item-anchor.is-folder-stack-target {
+  outline: 2px dashed var(--sp-accent);
+  outline-offset: 3px;
+  border-radius: var(--sp-ui-radius, 12px);
+  background: color-mix(in srgb, var(--sp-accent) 12%, transparent);
+  transform: scale(1.06);
+  transition: transform 160ms ease, background-color 160ms ease;
 }
 
 .sp-batch-modal-text {

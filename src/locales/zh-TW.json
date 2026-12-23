@@ -673,6 +673,7 @@
     "folderEmpty": "這個資料夾裡還沒有站點",
     "folderOpen": "開啟資料夾",
     "folderCount": "{count} 項",
+    "folderDropCreated": "已疊放建立資料夾「{title}」（含 2 個站點）",
     "frequentTitle": "我常用",
     "frequentSortHint": "依最近造訪排序",
     "frequentExpand": "展開我常用",
