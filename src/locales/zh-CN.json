@@ -61,6 +61,9 @@
     "title": "系统设置"
   },
   "apps": {
+    "folderManage": {
+      "appName": "文件夹"
+    },
     "stats": {
       "appName": "访问统计"
     },
@@ -668,6 +671,16 @@
     "sceneTitle": "一键场景",
     "sceneOpenAll": "打开全部",
     "sceneOpenFail": "浏览器拦截了部分新标签页，请允许本站弹出窗口后重试",
+    "folderMove": "移入文件夹",
+    "folderMoveTitle": "移入文件夹",
+    "folderMoveNew": "新建文件夹（可选）",
+    "folderMoveNewPlaceholder": "输入新文件夹名称，留空则选下方已有文件夹",
+    "folderMoveSameGroup": "请选择同一分组内的站点",
+    "folderMoveEmptyTitle": "请输入文件夹名称或选择已有文件夹",
+    "folderMoved": "已移入文件夹（{count} 项）",
+    "folderEmpty": "这个文件夹里还没有站点",
+    "folderOpen": "打开文件夹",
+    "folderCount": "{count} 项",
     "frequentTitle": "我常用",
     "frequentSortHint": "按最近访问排序",
     "frequentExpand": "展开我常用",

@@ -15,4 +15,5 @@ type ApiPanel struct {
 	ApiKey        ApiKey
 	BackupJob     BackupJob
 	OpenApi       OpenApi
+	Folder        Folder
 }

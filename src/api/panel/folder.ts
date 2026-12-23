@@ -1,0 +1,28 @@
+import { post } from '@/utils/request'
+
+export interface FolderSavePayload {
+  id?: number
+  groupId?: number
+  title: string
+}
+
+export function saveFolder(data: FolderSavePayload) {
+  return post<{ id: number, title: string, groupId: number }>({
+    url: '/panel/folder/save',
+    data,
+  })
+}
+
+export function deleteFolder(id: number) {
+  return post<null>({
+    url: '/panel/folder/delete',
+    data: { id },
+  })
+}
+
+export function moveItemsToFolder(ids: number[], folderId: number) {
+  return post<{ moved: number, folderId: number }>({
+    url: '/panel/folder/moveItems',
+    data: { ids, folderId },
+  })
+}

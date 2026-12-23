@@ -547,7 +547,8 @@ func (a *ItemIcon) GetListByGroupId(c *gin.Context) {
 
 type itemGroupWithItems struct {
 	models.ItemIconGroup
-	Items []models.ItemIcon `json:"items"`
+	Items   []models.ItemIcon       `json:"items"`
+	Folders []models.ItemIconFolder `json:"folders"`
 }
 
 // GetListWithGroups 一次请求聚合返回某分类下所有分组及其已排序条目，彻底消除首页 N+1 瀑布请求
@@ -588,15 +589,35 @@ func (a *ItemIcon) GetListWithGroups(c *gin.Context) {
 		}
 	}
 
+	foldersByGroup := make(map[uint][]models.ItemIconFolder, len(groups))
+	if len(groupIDs) > 0 {
+		folders := []models.ItemIconFolder{}
+		if err := global.Db.
+			Order("sort ASC, id ASC").
+			Where("user_id = ? AND group_id IN ?", userInfo.ID, groupIDs).
+			Find(&folders).Error; err != nil {
+			apiReturn.ErrorDatabase(c, err.Error())
+			return
+		}
+		for _, f := range folders {
+			foldersByGroup[f.GroupId] = append(foldersByGroup[f.GroupId], f)
+		}
+	}
+
 	result := make([]itemGroupWithItems, 0, len(groups))
 	for _, g := range groups {
 		list := itemsByGroup[int(g.ID)]
 		if list == nil {
 			list = []models.ItemIcon{}
 		}
+		folders := foldersByGroup[g.ID]
+		if folders == nil {
+			folders = []models.ItemIconFolder{}
+		}
 		result = append(result, itemGroupWithItems{
 			ItemIconGroup: g,
 			Items:         list,
+			Folders:       folders,
 		})
 	}
 
@@ -674,6 +695,7 @@ func (a *ItemIcon) BatchMove(c *gin.Context) {
 				Where("id = ? AND user_id = ?", it.ID, userInfo.ID).
 				Updates(map[string]interface{}{
 					"item_icon_group_id": targetGroup.ID,
+					"folder_id":          0,
 					"sort":               maxSort + i + 1,
 					"updated_at":         now,
 				}).Error; err != nil {

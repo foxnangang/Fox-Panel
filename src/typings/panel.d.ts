@@ -27,6 +27,15 @@ declare namespace Panel {
         probeStatus?: number
         probeLatencyMs?: number
         probeCheckedAt?: number
+        folderId?: number
+    }
+
+    interface ItemIconFolder {
+        id?: number
+        title?: string
+        sort?: number
+        groupId?: number
+        userId?: number
     }
 
     interface ItemIconGroup extends Common.InfoBase {
@@ -35,6 +44,7 @@ declare namespace Panel {
         description?: string
         sort?: number
         groupType?: 'website' | 'webpage'
+        folders?: ItemIconFolder[]
         isPrivate?: boolean
         items?: ItemInfo[]
     }

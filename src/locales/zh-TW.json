@@ -61,6 +61,9 @@
     "title": "系統設定"
   },
   "apps": {
+    "folderManage": {
+      "appName": "資料夾"
+    },
     "stats": {
       "appName": "訪問統計"
     },
@@ -660,6 +663,16 @@
     "sceneTitle": "一鍵場景",
     "sceneOpenAll": "全部開啟",
     "sceneOpenFail": "瀏覽器阻擋了部分新分頁，請允許本站彈出視窗後重試",
+    "folderMove": "移入資料夾",
+    "folderMoveTitle": "移入資料夾",
+    "folderMoveNew": "新建資料夾（可選）",
+    "folderMoveNewPlaceholder": "輸入新資料夾名稱，留空則選下方已有資料夾",
+    "folderMoveSameGroup": "請選擇同一分組內的站點",
+    "folderMoveEmptyTitle": "請輸入資料夾名稱或選擇已有資料夾",
+    "folderMoved": "已移入資料夾（{count} 項）",
+    "folderEmpty": "這個資料夾裡還沒有站點",
+    "folderOpen": "開啟資料夾",
+    "folderCount": "{count} 項",
     "frequentTitle": "我常用",
     "frequentSortHint": "依最近造訪排序",
     "frequentExpand": "展開我常用",

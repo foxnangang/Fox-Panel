@@ -61,6 +61,9 @@
     "title": "System Settings"
   },
   "apps": {
+    "folderManage": {
+      "appName": "Folders"
+    },
     "stats": {
       "appName": "Visit Stats"
     },
@@ -668,6 +671,16 @@
     "sceneTitle": "Scenes",
     "sceneOpenAll": "Open all",
     "sceneOpenFail": "Some tabs were blocked by the browser. Allow pop-ups for this site and try again.",
+    "folderMove": "Move to folder",
+    "folderMoveTitle": "Move to folder",
+    "folderMoveNew": "New folder (optional)",
+    "folderMoveNewPlaceholder": "Type a new folder name, or pick an existing folder below",
+    "folderMoveSameGroup": "Select items from the same group",
+    "folderMoveEmptyTitle": "Enter a folder name or pick an existing folder",
+    "folderMoved": "Moved {count} items to folder",
+    "folderEmpty": "This folder is empty",
+    "folderOpen": "Open folder",
+    "folderCount": "{count}",
     "frequentTitle": "Frequently Used",
     "frequentSortHint": "Sorted by most recent visit",
     "frequentExpand": "Expand frequently used",

@@ -61,6 +61,11 @@ const regularApps = computed<AppItem[]>(() => [
     icon: 'lucide:network',
   },
   {
+    name: t('apps.folderManage.appName'),
+    componentName: 'FolderManage',
+    icon: 'lucide:folders',
+  },
+  {
     name: t('apps.sceneManage.appName'),
     componentName: 'SceneManage',
     icon: 'lucide:layers',

@@ -4,11 +4,13 @@ import type { DropdownOption } from 'naive-ui'
 import { NBackTop, NDropdown, NEllipsis, NModal, NSkeleton, NSpin, useDialog, useMessage } from 'naive-ui'
 import { computed, defineAsyncComponent, h, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import AppIcon from './components/AppIcon/index.vue'
+import ItemIcon from '@/components/common/ItemIcon/index.vue'
 import { Clock, SearchBox } from '@/components/deskModule'
 import MusicPlayer from '@/components/deskModule/MusicPlayer/index.vue'
 import { SvgIcon } from '@/components/common'
 import { batchEditItems, batchMergeItems, batchMoveItems, deletes, edit, getListWithGroups, reportItemVisit, saveSortBatch } from '@/api/panel/itemIcon'
 import { getSceneList, type SceneRecord } from '@/api/panel/scene'
+import { moveItemsToFolder, saveFolder } from '@/api/panel/folder'
 import { edit as editGroupApi, saveSort as saveGroupSortApi } from '@/api/panel/itemIconGroup'
 import { get as getAboutInfo } from '@/api/system/about'
 import { copyToClipboard, getAccountAvatarInitial, getAccountDisplayName, isImeComposing, isSafeNavigationUrl, logoutAccountSession, logoutAllAccountSessions, resetMobileViewportScale, sanitizeFooterHtml, setTitle, switchToSavedAccount, syncSavedAccountPoolSessions, toSafeCssUrl, updateLocalUserInfo } from '@/utils/cmn'
@@ -24,8 +26,17 @@ import { VisitMode } from '@/enums/auth'
 import { router } from '@/router'
 import { t } from '@/locales'
 
+interface FolderGroup {
+  id: number
+  title: string
+  sort?: number
+  groupId?: number
+  items?: Panel.ItemInfo[]
+}
+
 interface ItemGroup extends Panel.ItemIconGroup {
   items?: Panel.ItemInfo[]
+  folders?: FolderGroup[]
 }
 
 const AppStarter = defineAsyncComponent(() => import('./components/AppStarter/index.vue'))
@@ -296,7 +307,8 @@ const frequentItems = computed<Panel.ItemInfo[]>(() => {
   const seen = new Set<number>()
   const all: Panel.ItemInfo[] = []
   for (const group of items.value) {
-    for (const item of group.items || []) {
+    const groupItems = [...(group.items || []), ...((group.folders || []).flatMap(f => f.items || []))]
+    for (const item of groupItems) {
       if (!item || !item.id || seen.has(Number(item.id)))
         continue
       if (Number(item.clickCount || 0) <= 0)
@@ -394,7 +406,8 @@ const selectedCount = computed(() => selectedItemIds.value.length)
 const allSelectableItems = computed<Panel.ItemInfo[]>(() => {
   const out: Panel.ItemInfo[] = []
   for (const group of filterItems.value) {
-    for (const item of group.items || []) {
+    const list = [...(group.items || []), ...((group.folders || []).flatMap(f => f.items || []))]
+    for (const item of list) {
       if (item?.id)
         out.push(item)
     }
@@ -412,6 +425,116 @@ const batchMoveGroupOptions = computed(() => {
     .filter(g => g.id && Number(g.id) !== sourceGroupId)
     .map(g => ({ id: Number(g.id), title: String(g.title || '') }))
 })
+
+// 二级文件夹：弹层查看
+const folderModalShow = ref(false)
+const folderModalGroupId = ref<number | null>(null)
+const folderModalFolderId = ref<number | null>(null)
+const folderModalFolder = computed<FolderGroup | null>(() => {
+  const g = items.value.find(x => Number(x.id) === Number(folderModalGroupId.value))
+  return (g?.folders || []).find(f => Number(f.id) === Number(folderModalFolderId.value)) || null
+})
+const folderModalItems = computed<Panel.ItemInfo[]>(() => folderModalFolder.value?.items || [])
+watch(folderModalFolder, (v) => {
+  if (!v && folderModalShow.value)
+    closeFolderModal()
+})
+
+function openFolderModal(group: ItemGroup, folder: FolderGroup) {
+  folderModalGroupId.value = Number(group.id || 0)
+  folderModalFolderId.value = Number(folder.id || 0)
+  folderModalShow.value = true
+}
+
+function closeFolderModal() {
+  folderModalShow.value = false
+  folderModalGroupId.value = null
+  folderModalFolderId.value = null
+}
+
+function handleFolderItemClick(e: MouseEvent, item: Panel.ItemInfo) {
+  if (multiSelectMode.value) {
+    e.preventDefault()
+    e.stopPropagation()
+    toggleItemSelection(item, e)
+    return
+  }
+  handleFrequentItemClick(e, item)
+}
+
+function handleFolderItemKeydown(e: KeyboardEvent, item: Panel.ItemInfo) {
+  if (multiSelectMode.value)
+    return
+  handleFrequentItemKeydown(e, item)
+}
+
+function groupTotalCount(group: ItemGroup) {
+  return (group.items?.length || 0) + (group.folders || []).reduce((sum, f) => sum + (f.items?.length || 0), 0)
+}
+
+// 多选后移入文件夹
+const folderMoveShow = ref(false)
+const folderMoveGroupId = ref<number | null>(null)
+const folderMoveTargetId = ref<number | null>(null)
+const folderMoveNewTitle = ref('')
+const folderMoveFolderOptions = computed(() => {
+  const g = items.value.find(x => Number(x.id) === Number(folderMoveGroupId.value))
+  return (g?.folders || []).map(f => ({ id: Number(f.id || 0), title: String(f.title || ''), count: f.items?.length || 0 }))
+})
+
+function openFolderMove() {
+  if (!selectedCount.value)
+    return
+  const list = selectedItems.value
+  const gid = Number(list[0]?.itemIconGroupId || 0)
+  if (!gid || list.some(it => Number(it.itemIconGroupId || 0) !== gid)) {
+    ms.warning(t('panelHome.folderMoveSameGroup'))
+    return
+  }
+  folderMoveGroupId.value = gid
+  folderMoveTargetId.value = null
+  folderMoveNewTitle.value = ''
+  folderMoveShow.value = true
+}
+
+async function submitFolderMove() {
+  if (batchBusy.value)
+    return
+  const gid = Number(folderMoveGroupId.value || 0)
+  if (!gid)
+    return
+  const newTitle = folderMoveNewTitle.value.trim()
+  if (!newTitle && !folderMoveTargetId.value) {
+    ms.warning(t('panelHome.folderMoveEmptyTitle'))
+    return
+  }
+  batchBusy.value = true
+  try {
+    let folderId = Number(folderMoveTargetId.value || 0)
+    if (newTitle) {
+      const created = await saveFolder({ groupId: gid, title: newTitle })
+      if (created.code !== 0 || !created.data?.id) {
+        ms.error(created.msg || t('common.operationFailed'))
+        return
+      }
+      folderId = Number(created.data.id)
+    }
+    const ids = [...selectedItemIds.value]
+    const res = await moveItemsToFolder(ids, folderId)
+    if (res.code === 0) {
+      ms.success(t('panelHome.folderMoved', { count: ids.length }))
+      folderMoveShow.value = false
+      exitMultiSelect()
+      await getList()
+    }
+  }
+  catch {
+    ms.error(t('common.operationFailed'))
+  }
+  finally {
+    batchBusy.value = false
+  }
+}
 
 let dragResetTimer: ReturnType<typeof setTimeout> | null = null
 let dragChosenActive = false
@@ -1659,6 +1782,8 @@ function exitMultiSelect() {
   batchEditShow.value = false
   batchMoveShow.value = false
   batchMergeShow.value = false
+  folderMoveShow.value = false
+  closeFolderModal()
 }
 
 function clearBatchDeleteTimer() {
@@ -2019,10 +2144,31 @@ async function getList(): Promise<boolean> {
     if (seq !== loadSeq || reqType !== currentGroupType.value)
       return false
     if (res.code === 0 && res.data?.list) {
-      items.value = res.data.list.map(g => ({
-        ...g,
-        items: Array.isArray(g.items) ? g.items : [],
-      }))
+      items.value = res.data.list.map((g) => {
+        const rawItems = Array.isArray(g.items) ? g.items : []
+        const folders: FolderGroup[] = (g.folders || []).map(f => ({
+          id: Number(f.id || 0),
+          title: String(f.title || ''),
+          sort: f.sort,
+          groupId: Number(f.groupId || g.id || 0),
+          items: [],
+        }))
+        const folderMap = new Map(folders.map(f => [f.id, f]))
+        const roots: Panel.ItemInfo[] = []
+        for (const it of rawItems) {
+          const fid = Number(it.folderId || 0)
+          const f = fid ? folderMap.get(fid) : undefined
+          if (f)
+            f.items!.push(it)
+          else
+            roots.push(it)
+        }
+        return {
+          ...g,
+          folders,
+          items: roots,
+        }
+      })
       maxLinkCountByType.value[reqType] = computeGroupsMaxLinkCount(items.value)
       linkCountProbedByType.value[reqType] = true
       reconcileActiveLinkSlot()
@@ -2362,7 +2508,7 @@ function refreshFilteredView() {
 
   const filtered: ItemGroup[] = []
   for (const group of items.value) {
-    let matched = group.items || []
+    let matched = [...(group.items || []), ...((group.folders || []).flatMap(f => f.items || []))]
     if (slotFilterActive)
       matched = matched.filter(item => itemHasLinkSlot(item, targetSlot))
     if (searchActive) {
@@ -2376,7 +2522,7 @@ function refreshFilteredView() {
       })
     }
     if (matched.length > 0)
-      filtered.push({ ...group, items: matched })
+      filtered.push({ ...group, items: matched, folders: [] })
   }
   filterItems.value = filtered
 }
@@ -4145,6 +4291,9 @@ onUnmounted(() => {
               <button type="button" class="sp-batch-btn" :disabled="!selectedCount || batchBusy" @click="openBatchMove">
                 {{ $t('panelHome.batchMove') }}
               </button>
+              <button type="button" class="sp-batch-btn" :disabled="!selectedCount || batchBusy" @click="openFolderMove">
+                {{ $t('panelHome.folderMove') }}
+              </button>
               <button type="button" class="sp-batch-btn" :disabled="selectedCount < 2 || batchBusy" @click="openBatchMerge">
                 {{ $t('panelHome.batchMerge') }}
               </button>
@@ -4502,7 +4651,7 @@ onUnmounted(() => {
                   </div>
 
                   <span v-if="itemGroup.items" class="sp-group-count font-mono-tabular">
-                    {{ itemGroup.items.length }}
+                    {{ groupTotalCount(itemGroup) }}
                   </span>
 
                   <div
@@ -4697,6 +4846,36 @@ onUnmounted(() => {
 
                   <!-- 网站导航分组：详情卡片 / 小图标宫格（长按 350ms 即可组内或跨组拖拽排序） -->
                   <div v-else>
+                    <!-- 二级文件夹（一层，点击弹层查看文件夹内站点） -->
+                    <div
+                      v-if="!isFilteredView && itemGroup.folders && itemGroup.folders.length"
+                      class="sp-folder-grid"
+                      :style="iconGridGapStyle"
+                    >
+                      <button
+                        v-for="folder in itemGroup.folders"
+                        :key="`folder-${folder.id}`"
+                        type="button"
+                        class="sp-folder-tile"
+                        :title="`${folder.title}（${(folder.items || []).length}）`"
+                        :aria-label="`${$t('panelHome.folderOpen')}：${folder.title}`"
+                        @click.stop="openFolderModal(itemGroup, folder)"
+                      >
+                        <span class="sp-folder-mosaic" aria-hidden="true">
+                          <span v-for="n in 4" :key="n" class="sp-folder-cell">
+                            <ItemIcon
+                              v-if="(folder.items || [])[n - 1]"
+                              :item-icon="(folder.items || [])[n - 1]?.icon"
+                              :size="24"
+                              :eager="true"
+                            />
+                          </span>
+                        </span>
+                        <span class="sp-folder-name">{{ folder.title }}</span>
+                        <span class="sp-folder-count">{{ (folder.items || []).length }}</span>
+                      </button>
+                    </div>
+
                     <!-- 详情卡片 -->
                     <div v-if="panelState.panelConfig.iconStyle === PanelPanelConfigStyleEnum.info">
                       <div v-if="itemGroup.items">
@@ -4963,6 +5142,100 @@ onUnmounted(() => {
           @load="handleWindowIframeLoad"
         />
       </div>
+    </NModal>
+
+    <!-- 文件夹弹层：查看文件夹内站点 -->
+    <NModal
+      :show="folderModalShow"
+      preset="card"
+      :bordered="false"
+      :mask-closable="true"
+      role="dialog"
+      aria-modal="true"
+      :style="{ width: 'min(760px, 94vw)' }"
+      @update:show="(v: boolean) => { if (!v) closeFolderModal() }"
+    >
+      <template #header>
+        <div class="sp-folder-modal-title">
+          <SvgIcon icon="lucide:folder" class="text-[16px]" />
+          <span>{{ folderModalFolder?.title }}</span>
+          <span class="sp-folder-modal-count">{{ folderModalItems.length }}</span>
+        </div>
+      </template>
+      <div v-if="folderModalItems.length" class="sp-folder-modal-grid" :style="iconGridGapStyle">
+        <a
+          v-for="item in folderModalItems"
+          :key="`folder-item-${item.id}`"
+          :href="getSafeItemHref(resolveItemActiveUrl(item))"
+          :tabindex="getSafeItemHref(resolveItemActiveUrl(item)) ? undefined : 0"
+          :target="item.openMethod === 2 ? '_blank' : undefined"
+          :rel="item.openMethod === 2 ? 'noopener noreferrer' : undefined"
+          draggable="false"
+          :aria-label="item.title"
+          class="sp-item-focus-target sp-item-anchor"
+          :class="{ 'is-multi-select': multiSelectMode, 'is-selected': isItemSelected(item.id) }"
+          @click="(e) => handleFolderItemClick(e, item)"
+          @keydown="(e) => handleFolderItemKeydown(e, item)"
+        >
+          <span v-if="multiSelectMode" class="sp-multi-check" :class="{ 'is-selected': isItemSelected(item.id) }" aria-hidden="true">
+            <SvgIcon v-if="isItemSelected(item.id)" icon="lucide:check" class="text-[12px]" />
+          </span>
+          <AppIcon
+            class="cursor-pointer"
+            :item-info="item"
+            :size="isMobile ? 64 : 60"
+            :icon-text-color="panelState.panelConfig.iconTextColor"
+            :icon-text-info-hide-description="panelState.panelConfig.iconTextInfoHideDescription || false"
+            :icon-text-icon-hide-title="panelState.panelConfig.iconTextIconHideTitle || false"
+            :clean-mode="isCleanMode"
+            :eager="true"
+            :card-style="PanelPanelConfigStyleEnum.icon"
+          />
+        </a>
+      </div>
+      <p v-else class="sp-folder-empty">
+        {{ $t('panelHome.folderEmpty') }}
+      </p>
+    </NModal>
+
+    <!-- 批量移入文件夹 -->
+    <NModal
+      :show="folderMoveShow"
+      :mask-closable="false"
+      preset="card"
+      role="dialog"
+      aria-modal="true"
+      style="width: min(460px, 92vw);"
+      :title="$t('panelHome.folderMoveTitle')"
+      @update:show="(v: boolean) => { if (!v) folderMoveShow = false }"
+    >
+      <div class="sp-folder-move-form">
+        <input
+          v-model="folderMoveNewTitle"
+          class="sp-batch-input"
+          type="text"
+          maxlength="60"
+          :placeholder="$t('panelHome.folderMoveNewPlaceholder')"
+          @input="folderMoveTargetId = null"
+        >
+        <div v-if="folderMoveFolderOptions.length" class="sp-batch-option-list">
+          <label v-for="opt in folderMoveFolderOptions" :key="opt.id" class="sp-batch-option">
+            <input v-model="folderMoveTargetId" type="radio" :value="opt.id" @change="folderMoveNewTitle = ''">
+            <span>{{ opt.title }}</span>
+            <span class="sp-batch-option-sub">{{ $t('panelHome.folderCount', { count: opt.count }) }}</span>
+          </label>
+        </div>
+      </div>
+      <template #footer>
+        <div class="sp-batch-modal-actions">
+          <button type="button" class="sp-batch-modal-btn" :disabled="batchBusy" @click="folderMoveShow = false">
+            {{ $t('panelHome.batchCancel') }}
+          </button>
+          <button type="button" class="sp-batch-modal-btn is-primary" :disabled="batchBusy" @click="submitFolderMove">
+            {{ batchBusy ? $t('panelHome.batchSaving') : $t('panelHome.batchConfirm') }}
+          </button>
+        </div>
+      </template>
     </NModal>
 
     <!-- 批量删除确认（3 秒防误删倒计时） -->
@@ -5342,6 +5615,125 @@ onUnmounted(() => {
     grid-column: 2;
   }
 }
+
+/* 二级文件夹 */
+.sp-folder-grid {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.sp-folder-tile {
+  position: relative;
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  width: 78px;
+  padding: 4px 2px 2px;
+  border: 1px solid transparent;
+  border-radius: var(--sp-ui-radius, 12px);
+  background: transparent;
+  color: var(--sp-ink);
+  cursor: pointer;
+  transition: background-color 140ms ease, border-color 140ms ease, transform 140ms ease;
+}
+
+.sp-folder-tile:hover {
+  background: var(--sp-hover-bg, rgba(128, 128, 128, 0.14));
+  border-color: var(--sp-border, rgba(128, 128, 128, 0.28));
+  transform: translateY(-1px);
+}
+
+.sp-folder-mosaic {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  grid-template-rows: repeat(2, 1fr);
+  gap: 2px;
+  width: 56px;
+  height: 56px;
+  padding: 5px;
+  border-radius: 14px;
+  background: var(--sp-surface, rgba(128, 128, 128, 0.16));
+  border: 1px solid var(--sp-border, rgba(128, 128, 128, 0.26));
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.12);
+  box-sizing: border-box;
+}
+
+.sp-folder-cell {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  min-width: 0;
+  min-height: 0;
+}
+
+.sp-folder-cell :deep(.sp-item-icon),
+.sp-folder-cell :deep(svg),
+.sp-folder-cell :deep(img) {
+  width: 100%;
+  height: 100%;
+  max-width: 20px;
+  max-height: 20px;
+  object-fit: contain;
+}
+
+.sp-folder-name {
+  max-width: 74px;
+  font-size: 12px;
+  line-height: 1.3;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sp-folder-count {
+  font-size: 10.5px;
+  line-height: 1;
+  opacity: 0.6;
+  font-variant-numeric: tabular-nums;
+}
+
+.sp-folder-modal-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.sp-folder-modal-count {
+  font-size: 12px;
+  font-weight: 500;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: rgba(128, 128, 128, 0.16);
+  opacity: 0.8;
+}
+
+.sp-folder-modal-grid {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 14px 12px;
+  padding: 4px 2px 2px;
+}
+
+.sp-folder-empty {
+  margin: 8px 0;
+  font-size: 13px;
+  color: var(--sp-ink-muted, #6b7280);
+}
+
+.sp-folder-move-form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
 
 .sp-skip-link {
   position: fixed;

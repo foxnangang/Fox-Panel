@@ -14,4 +14,5 @@ func Init(routerGroup *gin.RouterGroup) {
 	InitApiKey(routerGroup)
 	InitBackupJob(routerGroup)
 	InitOpenApi(routerGroup)
+	InitFolder(routerGroup)
 }

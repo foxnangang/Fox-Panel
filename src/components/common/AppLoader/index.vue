@@ -71,6 +71,7 @@ const asyncComponentMap: Record<string, Component> = {
   BrowserExtension: createAsyncApp(() => import('@/components/apps/BrowserExtension/index.vue')),
   ImportExport: createAsyncApp(() => import('@/components/apps/ImportExport/index.vue')),
   Users: createAsyncApp(() => import('@/components/apps/Users/index.vue')),
+  FolderManage: createAsyncApp(() => import('@/components/apps/FolderManage/index.vue')),
   SceneManage: createAsyncApp(() => import('@/components/apps/SceneManage/index.vue')),
   Stats: createAsyncApp(() => import('@/components/apps/Stats/index.vue')),
   ProbeManage: createAsyncApp(() => import('@/components/apps/ProbeManage/index.vue')),
