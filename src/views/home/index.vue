@@ -610,6 +610,156 @@ function handleFolderItemKeydown(e: KeyboardEvent, item: Panel.ItemInfo) {
   handleFrequentItemKeydown(e, item)
 }
 
+// ---- 从文件夹弹层移出站点：支持拖到弹层外（首页网格任意分组）松手，或点图标右上角「移出」按钮 ----
+function handleFolderModalOrderChange() {
+  // 弹层内只支持拖出，不支持重排；忽略 VueDraggable 的模型更新
+}
+const folderModalDragging = ref(false)
+let folderModalDragSourceId = 0
+let folderModalDragPointer = { x: 0, y: 0 }
+let folderModalDragTracking = false
+
+function handleFolderModalDragPointerMove(e: PointerEvent) {
+  folderModalDragPointer = { x: e.clientX, y: e.clientY }
+}
+
+function stopFolderModalDragTracking() {
+  if (folderModalDragTracking && typeof window !== 'undefined') {
+    window.removeEventListener('pointermove', handleFolderModalDragPointerMove, true)
+    folderModalDragTracking = false
+  }
+}
+
+function handleFolderModalDragStart(evt?: any) {
+  if (!isLoggedIn.value || isSavingSort.value)
+    return
+  folderModalDragSourceId = Number(evt?.item?.dataset?.itemId || 0)
+  if (!folderModalDragSourceId)
+    return
+  const oe = evt?.originalEvent
+  if (oe && typeof oe.clientX === 'number')
+    folderModalDragPointer = { x: oe.clientX, y: oe.clientY }
+  clearPendingItemClick()
+  folderModalDragging.value = true
+  isDragging.value = true
+  setSortingCursor(true)
+  if (typeof window !== 'undefined') {
+    window.addEventListener('pointermove', handleFolderModalDragPointerMove, true)
+    folderModalDragTracking = true
+  }
+}
+
+function findFolderModalDropTarget(x: number, y: number): { groupId: number; index: number } | null {
+  if (typeof document === 'undefined')
+    return null
+  const stack = document.elementsFromPoint(x, y) as HTMLElement[]
+  for (const el of stack) {
+    const groupId = Number(el?.dataset?.groupId || 0)
+    if (!groupId)
+      continue
+    if (!el.classList?.contains('sp-icon-info-grid') && !el.classList?.contains('sp-icon-compact-grid'))
+      continue
+    const kids = Array.from(el.children).filter((c): c is HTMLElement => {
+      const h = c as HTMLElement
+      if (h.classList?.contains('sp-folder-tile'))
+        return true
+      return Boolean(h.classList?.contains('sp-item-anchor') && h.dataset?.itemId !== undefined)
+    })
+    let index = kids.length
+    for (let i = 0; i < kids.length; i++) {
+      const r = kids[i].getBoundingClientRect()
+      // 命中该子项上半区/左半区则插到它前面，否则继续找下一个
+      if (y < r.bottom && (y < r.top || x < r.left + r.width / 2)) {
+        index = i
+        break
+      }
+    }
+    return { groupId, index }
+  }
+  return null
+}
+
+async function moveItemOutToGroupRoot(sourceId: number, targetGroupId: number, insertIndex?: number): Promise<boolean> {
+  const group = items.value.find(g => Number(g.id) === targetGroupId)
+  if (!group || !Array.isArray(group.entries))
+    return false
+  const entries = (group.entries || [])
+    .filter(e => !(e.type === 'item' && Number(e.id) === Number(sourceId)))
+    .map(e => ({ type: e.type, id: e.id }))
+  const idx = typeof insertIndex === 'number' ? Math.max(0, Math.min(insertIndex, entries.length)) : entries.length
+  entries.splice(idx, 0, { type: 'item', id: Number(sourceId) })
+  isSavingSort.value = true
+  try {
+    const res = await sortGroupEntries([{ groupId: targetGroupId, entries }])
+    if (res.code !== 0) {
+      ms.error(res.msg || t('common.saveFail'))
+      return false
+    }
+    return true
+  }
+  catch {
+    ms.error(t('common.saveFail'))
+    return false
+  }
+  finally {
+    isSavingSort.value = false
+  }
+}
+
+async function handleFolderModalDragEnd(evt?: any) {
+  stopFolderModalDragTracking()
+  folderModalDragging.value = false
+  const sourceId = folderModalDragSourceId
+  folderModalDragSourceId = 0
+  const { x, y } = folderModalDragPointer
+  if (dragResetTimer) {
+    clearTimeout(dragResetTimer)
+    dragResetTimer = null
+  }
+  dragResetTimer = setTimeout(() => {
+    isDragging.value = false
+    dragResetTimer = null
+  }, 140)
+  setSortingCursor(false)
+  if (!sourceId || !isLoggedIn.value || isSavingSort.value)
+    return
+  const fromEl = evt?.from as HTMLElement | undefined
+  const card = fromEl?.closest?.('.n-card') as HTMLElement | null
+  if (card) {
+    const r = card.getBoundingClientRect()
+    // 在弹层卡片内松手视为取消（弹层内暂不支持重排），不改变数据
+    if (x >= r.left && x <= r.right && y >= r.top && y <= r.bottom)
+      return
+  }
+  const hit = findFolderModalDropTarget(x, y)
+  const targetGroupId = hit?.groupId || Number(folderModalGroupId.value || 0)
+  if (!targetGroupId)
+    return
+  const targetGroupTitle = items.value.find(g => Number(g.id) === targetGroupId)?.title || ''
+  const ok = await moveItemOutToGroupRoot(sourceId, targetGroupId, hit?.index)
+  if (!ok)
+    return
+  closeFolderModal()
+  await getList()
+  nextTick(() => recalcCatalogDots())
+  ms.success(t('panelHome.folderMovedOut', { name: targetGroupTitle }))
+}
+
+async function handleFolderItemMoveOut(item: Panel.ItemInfo) {
+  const gid = Number(folderModalGroupId.value || 0)
+  if (!gid || !item?.id || isSavingSort.value)
+    return
+  const groupTitle = items.value.find(g => Number(g.id) === gid)?.title || ''
+  const ok = await moveItemOutToGroupRoot(Number(item.id), gid)
+  if (!ok)
+    return
+  await getList()
+  nextTick(() => recalcCatalogDots())
+  ms.success(t('panelHome.folderMovedOut', { name: groupTitle }))
+  if (!folderModalItems.value.length)
+    closeFolderModal()
+}
+
 function groupTotalCount(group: ItemGroup) {
   return (group.items?.length || 0) + (group.folders || []).reduce((sum, f) => sum + (f.items?.length || 0), 0)
 }
@@ -5538,7 +5688,30 @@ onUnmounted(() => {
           <span class="sp-folder-modal-count">{{ folderModalItems.length }}</span>
         </div>
       </template>
-      <div v-if="folderModalItems.length" class="sp-folder-modal-grid" :style="iconGridGapStyle">
+      <VueDraggable
+        v-if="folderModalItems.length"
+        :model-value="folderModalItems"
+        item-key="id"
+        group="panel-folder-modal-items"
+        :sort="false"
+        :animation="220"
+        :delay="350"
+        :delay-on-touch-only="false"
+        :touch-start-threshold="6"
+        :force-fallback="true"
+        :fallback-on-body="true"
+        :fallback-tolerance="4"
+        fallback-class="sp-drag-fallback"
+        ghost-class="sp-drag-ghost"
+        chosen-class="sp-drag-chosen"
+        drag-class="sp-drag-active"
+        class="sp-folder-modal-grid"
+        :style="iconGridGapStyle"
+        :disabled="!isLoggedIn || isMobile || isSavingSort || multiSelectMode"
+        @update:model-value="handleFolderModalOrderChange"
+        @start="handleFolderModalDragStart"
+        @end="handleFolderModalDragEnd"
+      >
         <a
           v-for="item in folderModalItems"
           :key="`folder-item-${item.id}`"
@@ -5548,7 +5721,8 @@ onUnmounted(() => {
           :rel="item.openMethod === 2 ? 'noopener noreferrer' : undefined"
           draggable="false"
           :aria-label="item.title"
-          class="sp-item-focus-target sp-item-anchor"
+          :data-item-id="item.id"
+          class="sp-item-focus-target sp-item-anchor sp-folder-modal-item"
           :class="{ 'is-multi-select': multiSelectMode, 'is-selected': isItemSelected(item.id) }"
           @click="(e) => handleFolderItemClick(e, item)"
           @keydown="(e) => handleFolderItemKeydown(e, item)"
@@ -5567,10 +5741,25 @@ onUnmounted(() => {
             :eager="true"
             :card-style="PanelPanelConfigStyleEnum.icon"
           />
+          <span
+            v-if="isLoggedIn && !multiSelectMode"
+            class="sp-folder-item-remove"
+            role="button"
+            tabindex="-1"
+            :title="$t('panelHome.folderMoveOut')"
+            :aria-label="$t('panelHome.folderMoveOut')"
+            @click.stop.prevent="handleFolderItemMoveOut(item)"
+            @dblclick.stop.prevent
+          >
+            <SvgIcon icon="lucide:folder-up" class="text-[12px]" />
+          </span>
         </a>
-      </div>
+      </VueDraggable>
       <p v-else class="sp-folder-empty">
         {{ $t('panelHome.folderEmpty') }}
+      </p>
+      <p v-if="isLoggedIn && !isMobile && folderModalItems.length && !multiSelectMode" class="sp-folder-modal-tip" :class="{ 'is-active': folderModalDragging }">
+        {{ folderModalDragging ? $t('panelHome.folderDragOutHint') : $t('panelHome.folderDragOutTip') }}
       </p>
     </NModal>
 
@@ -6168,6 +6357,60 @@ onUnmounted(() => {
   align-items: flex-start;
   gap: 14px 12px;
   padding: 4px 2px 2px;
+}
+
+.sp-folder-modal-item {
+  position: relative;
+}
+
+.sp-folder-item-remove {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  z-index: 6;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--sp-ink, #334155);
+  background: var(--sp-surface, rgba(255, 255, 255, 0.86));
+  border: 1px solid var(--sp-border, rgba(128, 128, 128, 0.28));
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.16);
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 140ms ease, background-color 140ms ease, color 140ms ease;
+}
+
+.sp-folder-modal-item:hover .sp-folder-item-remove,
+.sp-folder-item-remove:focus-visible {
+  opacity: 1;
+}
+
+.sp-folder-item-remove:hover {
+  background: var(--sp-accent);
+  border-color: var(--sp-accent);
+  color: #fff;
+}
+
+@media (hover: none) {
+  .sp-folder-item-remove {
+    opacity: 0.9;
+  }
+}
+
+.sp-folder-modal-tip {
+  margin: 12px 0 0;
+  font-size: 12px;
+  line-height: 1.5;
+  text-align: center;
+  color: var(--sp-ink-muted, #6b7280);
+}
+
+.sp-folder-modal-tip.is-active {
+  color: var(--sp-accent);
+  font-weight: 600;
 }
 
 .sp-folder-empty {
