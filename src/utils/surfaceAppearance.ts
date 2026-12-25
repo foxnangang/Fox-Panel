@@ -57,7 +57,18 @@ export function controlBgRgba(isDark: boolean, opacityPercent: number): string {
   return isDark ? `rgba(30, 37, 48, ${alpha})` : `rgba(255, 255, 255, ${alpha})`
 }
 
+export interface GlassSurfaceOptions {
+  glassEnabled?: boolean
+  glassBlurPx?: number
+  topBarFloatTransparency?: number
+  topBarFloatMarginPx?: number
+}
+
 export interface ComputedSurfaceCssVars {
+  '--sp-glass-blur': string
+  '--sp-topbar-float-bg': string
+  '--sp-topbar-float-blur': string
+  '--sp-topbar-float-margin': string
   '--sp-control-bg': string
   '--sp-control-bg-hover': string
   '--sp-control-blur': string
@@ -114,7 +125,15 @@ export function computeControlSurfaceCssVars(
   isCleanCanvas: boolean,
   isDarkBackground = isDark,
   hoverOpacityPercent?: number,
+  options: GlassSurfaceOptions = {},
 ): ComputedSurfaceCssVars {
+  const glassEnabled = options.glassEnabled !== false
+  const glassBlurPx = Math.max(0, Math.min(40, Math.round(options.glassBlurPx ?? 12)))
+  const blurValue = glassEnabled && glassBlurPx > 0 ? `blur(${glassBlurPx}px)` : 'none'
+  const topBarTransparency = Math.max(0, Math.min(100, Math.round(options.topBarFloatTransparency ?? 70)))
+  const topBarAlpha = formatAlpha((100 - topBarTransparency) / 100)
+  const topBarFloatBg = isDark ? `rgba(30, 37, 48, ${topBarAlpha})` : `rgba(255, 255, 255, ${topBarAlpha})`
+  const topBarFloatMargin = Math.max(0, Math.min(30, Math.round(options.topBarFloatMarginPx ?? 8)))
   const opacity = clampControlBgOpacity(opacityPercent)
   const hoverOpacity = resolveControlBgHoverOpacity(hoverOpacityPercent, opacity)
   // 纯净画布模式无背景图，低不透明度叠在纯色画布上会导致前景与背景难以区分；
@@ -133,9 +152,9 @@ export function computeControlSurfaceCssVars(
     ? `rgba(42, 52, 68, ${formatAlpha(hoverEffectiveOpacity / 100)})`
     : controlBgRgba(isDark, hoverEffectiveOpacity)
   // 纯净画布模式为纯色背景，开启 backdrop-filter 无视觉增益却消耗大量 GPU 合成层；仅壁纸态半透明时启用模糊
-  const blur = (!isCleanCanvas && opacity > 0 && opacity < 100) ? 'blur(12px)' : 'none'
+  const blur = (!isCleanCanvas && opacity > 0 && opacity < 100) ? blurValue : 'none'
   // 下拉菜单、右键菜单、气泡与提示条等浮层会覆盖在其他控件上方，非完全实色时保持毛玻璃以兼顾通透与可读性
-  const floatingBlur = effectiveOpacity < 100 ? 'blur(12px)' : 'none'
+  const floatingBlur = effectiveOpacity < 100 ? blurValue : 'none'
 
   // 高透明（低不透明度）时以底层画布明暗决定前景色；中高不透明度下浅色配深字、深色(#1E2530)配浅字
   const useLightSurfaceText = effectiveOpacity < 35
@@ -228,6 +247,10 @@ export function computeControlSurfaceCssVars(
       : (isDark ? 'rgba(30, 37, 48, 0.12)' : 'rgba(255, 255, 255, 0.08)')
 
   return {
+    '--sp-glass-blur': blurValue,
+    '--sp-topbar-float-bg': topBarFloatBg,
+    '--sp-topbar-float-blur': blurValue,
+    '--sp-topbar-float-margin': `${topBarFloatMargin}px`,
     '--sp-control-bg': bg,
     '--sp-control-bg-hover': bgHover,
     '--sp-control-blur': blur,

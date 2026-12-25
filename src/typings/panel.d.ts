@@ -46,6 +46,8 @@ declare namespace Panel {
         groupType?: 'website' | 'webpage'
         folders?: ItemIconFolder[]
         isPrivate?: boolean
+        titleColorLight?: string
+        titleColorDark?: string
         items?: ItemInfo[]
     }
 
@@ -152,6 +154,11 @@ declare namespace Panel {
         globalRadiusPx?: number
         controlBgOpacity?: number
         controlBgHoverOpacity?: number
+        glassEnabled?: boolean
+        glassBlurPx?: number
+        topBarFloatEnabled?: boolean
+        topBarFloatTransparency?: number
+        topBarFloatMarginPx?: number
         iconStyle?: PanelPanelConfigStyleEnum
         iconTextColor?: string
         iconTextInfoHideDescription?: boolean

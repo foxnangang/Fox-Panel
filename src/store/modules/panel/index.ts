@@ -169,6 +169,10 @@ const _usePanelState = defineStore('panel', {
         this.panelConfig.controlBgHoverOpacity = resolveControlBgHoverOpacity(appearance.controlBgHoverOpacity, this.panelConfig.controlBgOpacity)
       else if (typeof appearance.controlBgOpacity === 'number' && Number.isFinite(appearance.controlBgOpacity))
         this.panelConfig.controlBgHoverOpacity = resolveControlBgHoverOpacity(undefined, this.panelConfig.controlBgOpacity)
+      if (typeof appearance.glassEnabled === 'boolean')
+        this.panelConfig.glassEnabled = appearance.glassEnabled
+      if (typeof appearance.glassBlurPx === 'number' && Number.isFinite(appearance.glassBlurPx))
+        this.panelConfig.glassBlurPx = Math.max(0, Math.min(40, Math.round(appearance.glassBlurPx)))
     },
 
     resetPanelConfig() {

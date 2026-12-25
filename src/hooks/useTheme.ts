@@ -490,7 +490,13 @@ export function useTheme() {
     const clean = panelState.panelConfig.cleanCanvasMode === true
     const opacity = clampControlBgOpacity(panelState.panelConfig.controlBgOpacity, DEFAULT_CONTROL_BG_OPACITY)
     const hoverOpacity = resolveControlBgHoverOpacity(panelState.panelConfig.controlBgHoverOpacity, opacity)
-    return computeControlSurfaceCssVars(opacity, dark, clean, isDarkBackground.value, hoverOpacity)
+    const cfg = panelState.panelConfig
+    return computeControlSurfaceCssVars(opacity, dark, clean, isDarkBackground.value, hoverOpacity, {
+      glassEnabled: cfg.glassEnabled,
+      glassBlurPx: cfg.glassBlurPx,
+      topBarFloatTransparency: cfg.topBarFloatTransparency,
+      topBarFloatMarginPx: cfg.topBarFloatMarginPx,
+    })
   })
 
   watch(

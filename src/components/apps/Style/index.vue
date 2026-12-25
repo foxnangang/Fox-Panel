@@ -102,6 +102,42 @@ function handleUpdateBackgroundBlur(val: number | number[] | null) {
   panelState.panelConfig.backgroundBlur = Math.max(0, Math.min(40, Math.round(num)))
 }
 
+const currentGlassBlurPx = computed(() => {
+  const raw = Number(panelState.panelConfig.glassBlurPx)
+  return Number.isFinite(raw) ? Math.max(0, Math.min(40, Math.round(raw))) : 12
+})
+
+function handleUpdateGlassBlurPx(val: number | number[] | null) {
+  const num = Array.isArray(val) ? val[0] : val
+  if (typeof num !== 'number' || !Number.isFinite(num))
+    return
+  panelState.panelConfig.glassBlurPx = Math.max(0, Math.min(40, Math.round(num)))
+}
+
+const currentTopBarFloatTransparency = computed(() => {
+  const raw = Number(panelState.panelConfig.topBarFloatTransparency)
+  return Number.isFinite(raw) ? Math.max(0, Math.min(100, Math.round(raw))) : 70
+})
+
+function handleUpdateTopBarFloatTransparency(val: number | number[] | null) {
+  const num = Array.isArray(val) ? val[0] : val
+  if (typeof num !== 'number' || !Number.isFinite(num))
+    return
+  panelState.panelConfig.topBarFloatTransparency = Math.max(0, Math.min(100, Math.round(num)))
+}
+
+const currentTopBarFloatMarginPx = computed(() => {
+  const raw = Number(panelState.panelConfig.topBarFloatMarginPx)
+  return Number.isFinite(raw) ? Math.max(0, Math.min(30, Math.round(raw))) : 8
+})
+
+function handleUpdateTopBarFloatMarginPx(val: number | number[] | null) {
+  const num = Array.isArray(val) ? val[0] : val
+  if (typeof num !== 'number' || !Number.isFinite(num))
+    return
+  panelState.panelConfig.topBarFloatMarginPx = Math.max(0, Math.min(30, Math.round(num)))
+}
+
 const currentMaskLightPercent = computed(() => {
   const raw = Number(panelState.panelConfig.backgroundMaskLight)
   if (!Number.isFinite(raw))
@@ -613,6 +649,72 @@ onBeforeUnmount(() => {
             :step="1"
             unit="%"
             @update:value="handleUpdateControlHoverTransparency"
+          />
+        </div>
+      </div>
+
+      <!-- 全局毛玻璃化（v2.85） -->
+      <div class="sp-radius-panel">
+        <div class="sp-setting-row !border-0 !py-0">
+          <div class="sp-row-meta">
+            <div class="sp-row-label">
+              {{ $t('apps.baseSettings.glassEnabled') }}
+            </div>
+            <div class="sp-row-hint">
+              {{ $t('apps.baseSettings.glassEnabledHint') }}
+            </div>
+          </div>
+          <NSwitch v-model:value="panelState.panelConfig.glassEnabled" />
+        </div>
+
+        <div class="sp-radius-controls" :class="{ 'is-disabled': panelState.panelConfig.glassEnabled === false }">
+          <SliderStepperRow
+            :label="$t('apps.baseSettings.glassBlurPx')"
+            :value="currentGlassBlurPx"
+            :min="0"
+            :max="40"
+            :step="1"
+            unit="px"
+            :disabled="panelState.panelConfig.glassEnabled === false"
+            @update:value="handleUpdateGlassBlurPx"
+          />
+        </div>
+      </div>
+
+      <!-- 顶栏吸顶浮条（v2.84） -->
+      <div class="sp-radius-panel">
+        <div class="sp-setting-row !border-0 !py-0">
+          <div class="sp-row-meta">
+            <div class="sp-row-label">
+              {{ $t('apps.baseSettings.topBarFloatEnabled') }}
+            </div>
+            <div class="sp-row-hint">
+              {{ $t('apps.baseSettings.topBarFloatEnabledHint') }}
+            </div>
+          </div>
+          <NSwitch v-model:value="panelState.panelConfig.topBarFloatEnabled" />
+        </div>
+
+        <div class="sp-radius-controls" :class="{ 'is-disabled': panelState.panelConfig.topBarFloatEnabled === false }">
+          <SliderStepperRow
+            :label="$t('apps.baseSettings.topBarFloatTransparency')"
+            :value="currentTopBarFloatTransparency"
+            :min="0"
+            :max="100"
+            :step="1"
+            unit="%"
+            :disabled="panelState.panelConfig.topBarFloatEnabled === false"
+            @update:value="handleUpdateTopBarFloatTransparency"
+          />
+          <SliderStepperRow
+            :label="$t('apps.baseSettings.topBarFloatMarginPx')"
+            :value="currentTopBarFloatMarginPx"
+            :min="0"
+            :max="30"
+            :step="1"
+            unit="px"
+            :disabled="panelState.panelConfig.topBarFloatEnabled === false"
+            @update:value="handleUpdateTopBarFloatMarginPx"
           />
         </div>
       </div>

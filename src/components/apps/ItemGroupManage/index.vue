@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { ComponentPublicInstance } from 'vue'
 import { nextTick, onMounted, ref } from 'vue'
-import { NButton, NSwitch, useDialog, useMessage } from 'naive-ui'
+import { NButton, NColorPicker, NSwitch, useDialog, useMessage } from 'naive-ui'
 import { VueDraggable } from 'vue-draggable-plus'
 import { deletes, edit, getList, saveSort } from '@/api/panel/itemIconGroup'
 import { SvgIcon } from '@/components/common'
@@ -16,6 +16,8 @@ interface DraftGroup {
   sort: number
   groupType: 'website' | 'webpage'
   isPrivate: boolean
+  titleColorLight: string
+  titleColorDark: string
 }
 
 const ms = useMessage()
@@ -36,6 +38,8 @@ const draftInputRef = ref<HTMLInputElement | null>(null)
 const editingId = ref<number | null>(null)
 const editingTitle = ref('')
 const editingIsPrivate = ref(false)
+const editingTitleColorLight = ref('')
+const editingTitleColorDark = ref('')
 const editingError = ref('')
 const savingEdit = ref(false)
 const editInputRef = ref<HTMLInputElement | null>(null)
@@ -53,6 +57,8 @@ function createDefaultDraft(groupType: 'website' | 'webpage'): DraftGroup {
     sort: 9999,
     groupType,
     isPrivate: false,
+    titleColorLight: '',
+    titleColorDark: '',
   }
 }
 
@@ -114,6 +120,8 @@ function handleEditGroup(groupInfo: Panel.ItemIconGroup) {
   editingId.value = groupInfo.id
   editingTitle.value = groupInfo.title || ''
   editingIsPrivate.value = Boolean(groupInfo.isPrivate)
+  editingTitleColorLight.value = groupInfo.titleColorLight || ''
+  editingTitleColorDark.value = groupInfo.titleColorDark || ''
   editingError.value = ''
   focusEditInput()
 }
@@ -199,6 +207,8 @@ function handleSaveDraft() {
     title,
     groupType: draftGroup.value.groupType || currentGroupType.value,
     isPrivate: Boolean(draftGroup.value.isPrivate),
+    titleColorLight: draftGroup.value.titleColorLight || '',
+    titleColorDark: draftGroup.value.titleColorDark || '',
   }
 
   edit<Panel.ItemIconGroup>(payload).then((res) => {
@@ -240,6 +250,8 @@ function handleSaveEdit(groupInfo: Panel.ItemIconGroup) {
     title,
     groupType: groupInfo.groupType || currentGroupType.value,
     isPrivate: nextPrivate,
+    titleColorLight: editingTitleColorLight.value,
+    titleColorDark: editingTitleColorDark.value,
   }).then((res) => {
     if (res.code !== 0) {
       editingError.value = res.msg || t('common.saveFail')
@@ -250,6 +262,8 @@ function handleSaveEdit(groupInfo: Panel.ItemIconGroup) {
     }
     groupInfo.title = title
     groupInfo.isPrivate = nextPrivate
+    groupInfo.titleColorLight = editingTitleColorLight.value
+    groupInfo.titleColorDark = editingTitleColorDark.value
     ms.success(t('common.saveSuccess'))
     cancelInlineEdit()
     refreshList()
@@ -480,11 +494,34 @@ onMounted(() => {
             <span
               v-else
               class="sp-gm-title-text truncate text-[13.5px] font-medium"
-              style="color: var(--sp-ink);"
+              :style="{ color: item.titleColorLight || 'var(--sp-ink)' }"
               :title="item.title"
             >
               {{ item.title }}
             </span>
+          </div>
+
+          <div v-if="editingId === item.id" class="sp-gm-colors">
+            <label class="sp-gm-color-item">
+              <span>{{ $t('apps.itemGroupManage.titleColorLight') }}</span>
+              <NColorPicker
+                size="small"
+                :show-alpha="false"
+                clearable
+                :value="editingTitleColorLight || null"
+                @update:value="(val: string | null) => editingTitleColorLight = val || ''"
+              />
+            </label>
+            <label class="sp-gm-color-item">
+              <span>{{ $t('apps.itemGroupManage.titleColorDark') }}</span>
+              <NColorPicker
+                size="small"
+                :show-alpha="false"
+                clearable
+                :value="editingTitleColorDark || null"
+                @update:value="(val: string | null) => editingTitleColorDark = val || ''"
+              />
+            </label>
           </div>
 
           <div
@@ -622,6 +659,29 @@ onMounted(() => {
             @input="draftError = ''"
             @keydown="handleDraftKeydown"
           >
+        </div>
+
+        <div class="sp-gm-colors">
+          <label class="sp-gm-color-item">
+            <span>{{ $t('apps.itemGroupManage.titleColorLight') }}</span>
+            <NColorPicker
+              size="small"
+              :show-alpha="false"
+              clearable
+              :value="draftGroup.titleColorLight || null"
+              @update:value="(val: string | null) => draftGroup && (draftGroup.titleColorLight = val || '')"
+            />
+          </label>
+          <label class="sp-gm-color-item">
+            <span>{{ $t('apps.itemGroupManage.titleColorDark') }}</span>
+            <NColorPicker
+              size="small"
+              :show-alpha="false"
+              clearable
+              :value="draftGroup.titleColorDark || null"
+              @update:value="(val: string | null) => draftGroup && (draftGroup.titleColorDark = val || '')"
+            />
+          </label>
         </div>
 
         <div
@@ -911,6 +971,22 @@ onMounted(() => {
   align-items: center;
   gap: 8px;
   flex-shrink: 0;
+}
+
+.sp-gm-colors {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+.sp-gm-color-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--sp-ink-secondary);
+  white-space: nowrap;
 }
 
 @media (max-width: 640px) {

@@ -1244,6 +1244,8 @@ type importOverwriteGroup struct {
 	GroupType       string            `json:"groupType"`
 	IsPrivate       bool              `json:"isPrivate"`
 	PublicVisitHide bool              `json:"publicVisitHide"`
+	TitleColorLight string            `json:"titleColorLight"`
+	TitleColorDark  string            `json:"titleColorDark"`
 	Items           []models.ItemIcon `json:"items"`
 	Children        []models.ItemIcon `json:"children"`
 }

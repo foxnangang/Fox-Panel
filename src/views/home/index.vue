@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { VueDraggable } from 'vue-draggable-plus'
 import type { DropdownOption } from 'naive-ui'
-import { NBackTop, NDropdown, NEllipsis, NModal, NSkeleton, NSpin, useDialog, useMessage } from 'naive-ui'
+import { NBackTop, NColorPicker, NDropdown, NEllipsis, NModal, NPopover, NSkeleton, NSpin, useDialog, useMessage, useOsTheme } from 'naive-ui'
 import { computed, defineAsyncComponent, h, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import AppIcon from './components/AppIcon/index.vue'
 import ItemIcon from '@/components/common/ItemIcon/index.vue'
@@ -15,6 +15,7 @@ import { edit as editGroupApi, saveSort as saveGroupSortApi } from '@/api/panel/
 import { get as getAboutInfo } from '@/api/system/about'
 import { copyToClipboard, getAccountAvatarInitial, getAccountDisplayName, isImeComposing, isSafeNavigationUrl, logoutAccountSession, logoutAllAccountSessions, resetMobileViewportScale, sanitizeFooterHtml, setTitle, switchToSavedAccount, syncSavedAccountPoolSessions, toSafeCssUrl, updateLocalUserInfo } from '@/utils/cmn'
 import { consumePendingSessionToast } from '@/utils/authCache'
+import { isApiErrorNotified } from '@/utils/request/apiMessage'
 import { renderLanguageOptionIcon } from '@/utils/choiceIcons'
 import { languageOptions } from '@/utils/defaultData'
 import { computeGroupsMaxLinkCount, getItemExtraUrls, itemHasLinkSlot, resolveLinkSlotLabel } from '@/utils/linkSlots'
@@ -88,8 +89,14 @@ const dialog = useDialog()
 const panelState = usePanelState()
 const authStore = useAuthStore()
 const appStore = useAppStore()
+const osTheme = useOsTheme()
+const isDarkTheme = computed(() => appStore.theme === 'auto' ? osTheme.value === 'dark' : appStore.theme === 'dark')
 
 const scrollContainerRef = ref<HTMLElement | undefined>(undefined)
+const topBarScrolled = ref(false)
+function handleStageScroll() {
+  topBarScrolled.value = (scrollContainerRef.value?.scrollTop || 0) > 40
+}
 const mainContentRef = ref<HTMLElement | null>(null)
 const groupRefs = ref<Record<number, HTMLElement | null>>({})
 const groupDotMap = ref<Record<number, number>>({})
@@ -3569,6 +3576,56 @@ function handleGroupTitleBlur(group: ItemGroup) {
   commitEditGroupTitle(group, true)
 }
 
+// ---- 分组标题自定义颜色（明/暗主题独立，v2.86 跟进）----
+const groupColorPickerGroupId = ref<number | null>(null)
+const groupColorSaveTimers = new Map<number, ReturnType<typeof setTimeout>>()
+let groupColorSaveQueue: Promise<unknown> = Promise.resolve()
+
+function groupTitleColorStyle(group: ItemGroup) {
+  const color = isDarkTheme.value ? group.titleColorDark : group.titleColorLight
+  return color ? { color } : undefined
+}
+
+function toggleGroupColorPicker(group: ItemGroup) {
+  if (typeof group.id !== 'number')
+    return
+  groupColorPickerGroupId.value = groupColorPickerGroupId.value === group.id ? null : group.id
+}
+
+function handleGroupTitleColorChange(group: ItemGroup, mode: 'light' | 'dark', value: string | null) {
+  if (typeof group.id !== 'number')
+    return
+  const groupId = group.id
+  const color = value && /^#[0-9a-fA-F]{6}$/.test(value) ? value.toUpperCase() : ''
+  if (mode === 'light')
+    group.titleColorLight = color
+  else
+    group.titleColorDark = color
+
+  const prev = groupColorSaveTimers.get(groupId)
+  if (prev)
+    clearTimeout(prev)
+  groupColorSaveTimers.set(groupId, setTimeout(() => {
+    groupColorSaveTimers.delete(groupId)
+    const payload = {
+      id: groupId,
+      title: group.title || '',
+      icon: group.icon || '',
+      description: group.description || '',
+      groupType: group.groupType,
+      isPrivate: Boolean(group.isPrivate),
+      titleColorLight: group.titleColorLight || '',
+      titleColorDark: group.titleColorDark || '',
+    }
+    groupColorSaveQueue = groupColorSaveQueue.then(() =>
+      editGroupApi<Panel.ItemIconGroup>(payload).then((res) => {
+        if (res.code !== 0 && !isApiErrorNotified(res))
+          ms.error(res.msg || t('common.saveFail'))
+      }).catch(() => ms.error(t('common.networkError'))),
+    )
+  }, 350))
+}
+
 function setBrandTitleInputRef(el: unknown) {
   brandTitleInputRef.value = (el as HTMLInputElement | null) ?? null
 }
@@ -4140,6 +4197,7 @@ onUnmounted(() => {
     <div
       ref="scrollContainerRef"
       class="sp-scroll-stage"
+      @scroll.passive="handleStageScroll"
       :class="panelState.panelConfig.rightScrollBarShow === false ? 'hide-native-scrollbar' : 'show-native-scrollbar'"
     >
       <div
@@ -4228,6 +4286,8 @@ onUnmounted(() => {
               'is-mobile': isMobile,
               'is-mobile-search-open': isMobile && mobileSearchExpanded,
               'is-mobile-tools-open': isMobile && mobileToolsExpanded,
+              'is-float-enabled': panelState.panelConfig.topBarFloatEnabled !== false,
+              'is-scrolled': panelState.panelConfig.topBarFloatEnabled !== false && topBarScrolled,
             }"
           >
             <!-- 左：网站导航 / 网页收藏 -->
@@ -5187,6 +5247,7 @@ onUnmounted(() => {
                       v-if="editingGroupId === itemGroup.id"
                       class="sp-group-title-editor"
                       :class="{ 'is-error': Boolean(groupTitleError) }"
+                      :style="groupTitleColorStyle(itemGroup)"
                       @click.stop
                       @dblclick.stop
                       @mousedown.stop
@@ -5209,7 +5270,7 @@ onUnmounted(() => {
                         @blur="handleGroupTitleBlur(itemGroup)"
                       >
                     </span>
-                    <h2 v-else class="sp-group-title">
+                    <h2 v-else class="sp-group-title" :style="groupTitleColorStyle(itemGroup)">
                       {{ itemGroup.title }}
                     </h2>
                   </div>
@@ -5221,7 +5282,7 @@ onUnmounted(() => {
                   <div
                     v-if="isLoggedIn"
                     class="sp-group-hover-actions"
-                    :class="{ 'is-visible': isMobile || editingGroupId === itemGroup.id }"
+                    :class="{ 'is-visible': isMobile || editingGroupId === itemGroup.id || groupColorPickerGroupId === itemGroup.id }"
                   >
                     <button
                       v-if="itemGroup.groupType !== 'webpage'"
@@ -5245,6 +5306,48 @@ onUnmounted(() => {
                     >
                       <SvgIcon icon="lucide:square-pen" class="text-[14px]" />
                     </button>
+                    <NPopover
+                      :show="groupColorPickerGroupId === itemGroup.id"
+                      trigger="click"
+                      placement="bottom-end"
+                      @update:show="(show: boolean) => { if (!show) groupColorPickerGroupId = null }"
+                    >
+                      <template #trigger>
+                        <button
+                          type="button"
+                          class="sp-group-action-btn"
+                          :disabled="editingGroupId === itemGroup.id"
+                          :aria-label="t('panelHome.groupTitleColor')"
+                          :title="t('panelHome.groupTitleColor')"
+                          @mousedown="editingGroupId === itemGroup.id && ($event.preventDefault(), $event.stopPropagation())"
+                          @click.stop="toggleGroupColorPicker(itemGroup)"
+                        >
+                          <SvgIcon icon="lucide:palette" class="text-[14px]" />
+                        </button>
+                      </template>
+                      <div class="sp-group-color-popover">
+                        <label>
+                          <span>{{ t('panelHome.groupTitleColorLight') }}</span>
+                          <NColorPicker
+                            size="small"
+                            :show-alpha="false"
+                            clearable
+                            :value="itemGroup.titleColorLight || null"
+                            @update:value="(val: string | null) => handleGroupTitleColorChange(itemGroup, 'light', val)"
+                          />
+                        </label>
+                        <label>
+                          <span>{{ t('panelHome.groupTitleColorDark') }}</span>
+                          <NColorPicker
+                            size="small"
+                            :show-alpha="false"
+                            clearable
+                            :value="itemGroup.titleColorDark || null"
+                            @update:value="(val: string | null) => handleGroupTitleColorChange(itemGroup, 'dark', val)"
+                          />
+                        </label>
+                      </div>
+                    </NPopover>
                     <button
                       type="button"
                       class="sp-group-action-btn"
@@ -5337,12 +5440,13 @@ onUnmounted(() => {
                           @touchcancel="handleItemTouchEnd"
                         >
                           <a
-                            :href="getSafeItemHref(resolveItemActiveUrl(item))"
-                            :tabindex="getSafeItemHref(resolveItemActiveUrl(item)) ? undefined : 0"
+                            :href="isMobile ? undefined : getSafeItemHref(resolveItemActiveUrl(item))"
+                            :tabindex="isMobile ? 0 : (getSafeItemHref(resolveItemActiveUrl(item)) ? undefined : 0)"
                             :target="item.openMethod === 2 ? '_blank' : undefined"
                             :rel="item.openMethod === 2 ? 'noopener noreferrer' : undefined"
                             draggable="false"
                             class="sp-webpage-link"
+                            :class="{ 'is-touch-no-href': isMobile }"
                             @click="(e) => handleItemAnchorClick(e, itemGroupIndex, item)"
                             @dblclick="(e) => handleItemAnchorDblClick(e, item)"
                             @keydown="(e) => handleItemKeydown(e, itemGroupIndex, item)"
@@ -5495,8 +5599,8 @@ onUnmounted(() => {
                         </div>
                         <a
                           v-else-if="entry.item"
-                          :href="getSafeItemHref(resolveItemActiveUrl(entry.item))"
-                          :tabindex="getSafeItemHref(resolveItemActiveUrl(entry.item)) ? undefined : 0"
+                          :href="isMobile ? undefined : getSafeItemHref(resolveItemActiveUrl(entry.item))"
+                          :tabindex="isMobile ? 0 : (getSafeItemHref(resolveItemActiveUrl(entry.item)) ? undefined : 0)"
                           :target="entry.item.openMethod === 2 ? '_blank' : undefined"
                           :rel="entry.item.openMethod === 2 ? 'noopener noreferrer' : undefined"
                           draggable="false"
@@ -5504,7 +5608,7 @@ onUnmounted(() => {
                           :data-item-id="entry.item.id"
                           :data-item-group-id="itemGroup.id"
                           class="sp-item-focus-target sp-item-anchor"
-                          :class="{ 'is-multi-select': multiSelectMode, 'is-selected': isItemSelected(entry.item.id), 'is-folder-stack-target': dragStackTargetId === Number(entry.item.id) }"
+                          :class="{ 'is-touch-no-href': isMobile, 'is-multi-select': multiSelectMode, 'is-selected': isItemSelected(entry.item.id), 'is-folder-stack-target': dragStackTargetId === Number(entry.item.id) }"
                           @click="(e) => handleItemAnchorClick(e, itemGroupIndex, entry.item)"
                           @dblclick="(e) => handleItemAnchorDblClick(e, entry.item)"
                           @keydown="(e) => handleItemKeydown(e, itemGroupIndex, entry.item)"
@@ -6695,6 +6799,37 @@ onUnmounted(() => {
   gap: 8px;
 }
 
+/* 顶栏吸顶浮条（v2.84）：开关、背景透明度与上下边距由详细设置统一控制 */
+.sp-topbar.is-float-enabled {
+  position: sticky;
+  top: var(--sp-topbar-float-margin, 8px);
+  z-index: 40;
+}
+
+.sp-topbar.is-float-enabled > * {
+  position: relative;
+  z-index: 1;
+}
+
+.sp-topbar.is-float-enabled::before {
+  content: '';
+  position: absolute;
+  inset: calc(-1 * var(--sp-topbar-float-margin, 8px)) -12px;
+  border-radius: var(--sp-ui-radius);
+  background: var(--sp-topbar-float-bg, rgba(255, 255, 255, 0.3));
+  backdrop-filter: var(--sp-topbar-float-blur, blur(12px));
+  -webkit-backdrop-filter: var(--sp-topbar-float-blur, blur(12px));
+  box-shadow: 0 6px 22px rgba(0, 0, 0, 0.12);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 180ms var(--sp-ease);
+  z-index: 0;
+}
+
+.sp-topbar.is-float-enabled.is-scrolled::before {
+  opacity: 1;
+}
+
 .sp-topbar-left {
   grid-column: 1;
   justify-self: start;
@@ -7134,6 +7269,38 @@ onUnmounted(() => {
 
 .sp-home.is-wallpaper-canvas .sp-group-title-trigger.sp-group-drag-handle:hover .sp-group-drag-icon:not(.is-disabled) {
   color: var(--sp-bg-text);
+}
+
+/* 移动端长按书签时屏蔽浏览器原生链接/图片菜单，避免遮挡面板编辑菜单（Issue #35） */
+.sp-item-anchor.is-touch-no-href,
+.sp-webpage-link.is-touch-no-href {
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.sp-item-anchor.is-touch-no-href img,
+.sp-webpage-link.is-touch-no-href img {
+  -webkit-touch-callout: none;
+  -webkit-user-drag: none;
+  pointer-events: none;
+}
+
+.sp-group-color-popover {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 160px;
+}
+
+.sp-group-color-popover label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 12px;
+  color: var(--sp-ink-secondary);
+  white-space: nowrap;
 }
 
 .sp-group-title {

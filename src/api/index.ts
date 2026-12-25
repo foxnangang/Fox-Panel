@@ -13,6 +13,8 @@ export interface LoginAppearance {
   globalRadiusPx: number
   controlBgOpacity: number
   controlBgHoverOpacity?: number
+  glassEnabled?: boolean
+  glassBlurPx?: number
 }
 
 export interface LoginConfigResponse {

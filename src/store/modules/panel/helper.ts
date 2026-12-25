@@ -97,6 +97,11 @@ export function defaultStatePanelConfig(): Panel.panelConfig {
     globalRadiusPx: 16,
     controlBgOpacity: DEFAULT_CONTROL_BG_OPACITY,
     controlBgHoverOpacity: DEFAULT_CONTROL_BG_HOVER_OPACITY,
+    glassEnabled: true,
+    glassBlurPx: 12,
+    topBarFloatEnabled: true,
+    topBarFloatTransparency: 70,
+    topBarFloatMarginPx: 8,
     iconStyle: PanelPanelConfigStyleEnum.icon,
     iconTextColor: '#ffffff',
     iconTextInfoHideDescription: false,
@@ -191,6 +196,11 @@ export function normalizePanelConfig(config?: Partial<Panel.panelConfig> | null)
   merged.backgroundMaskDark = clampWallpaperMask(config?.backgroundMaskDark, DEFAULT_BG_MASK_DARK)
   merged.controlBgOpacity = clampControlBgOpacity(config?.controlBgOpacity, DEFAULT_CONTROL_BG_OPACITY)
   merged.controlBgHoverOpacity = resolveControlBgHoverOpacity(config?.controlBgHoverOpacity, merged.controlBgOpacity)
+  merged.glassEnabled = typeof merged.glassEnabled === 'boolean' ? merged.glassEnabled : true
+  merged.glassBlurPx = clampSpacing(config?.glassBlurPx, 12, 0, 40)
+  merged.topBarFloatEnabled = typeof merged.topBarFloatEnabled === 'boolean' ? merged.topBarFloatEnabled : true
+  merged.topBarFloatTransparency = clampSpacing(config?.topBarFloatTransparency, 70, 0, 100)
+  merged.topBarFloatMarginPx = clampSpacing(config?.topBarFloatMarginPx, 8, 0, 30)
   const prevSpacingVersion = Number(config?.spacingVersion ?? 0)
   const isLegacyV1 = !config || prevSpacingVersion < 2
   const isLegacyV2 = !config || prevSpacingVersion < 3

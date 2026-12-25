@@ -29,6 +29,8 @@ type LoginAppearance struct {
 	GlobalRadiusPx        int     `json:"globalRadiusPx"`
 	ControlBgOpacity      int     `json:"controlBgOpacity"`
 	ControlBgHoverOpacity int     `json:"controlBgHoverOpacity"`
+	GlassEnabled          bool    `json:"glassEnabled"`
+	GlassBlurPx           int     `json:"glassBlurPx"`
 }
 
 func defaultLoginAppearance() LoginAppearance {
@@ -43,6 +45,8 @@ func defaultLoginAppearance() LoginAppearance {
 		GlobalRadiusPx:        16,
 		ControlBgOpacity:      40,
 		ControlBgHoverOpacity: 60,
+		GlassEnabled:          true,
+		GlassBlurPx:           12,
 	}
 }
 
@@ -206,6 +210,15 @@ func loadLoginAppearance() LoginAppearance {
 		hoverOpacity = 100
 	}
 	appearance.ControlBgHoverOpacity = hoverOpacity
+
+	appearance.GlassEnabled = toBool(panelMap["glassEnabled"], appearance.GlassEnabled)
+	glassBlur := int(math.Round(toFloat64(panelMap["glassBlurPx"], float64(appearance.GlassBlurPx))))
+	if glassBlur < 0 {
+		glassBlur = 0
+	} else if glassBlur > 40 {
+		glassBlur = 40
+	}
+	appearance.GlassBlurPx = glassBlur
 
 	return appearance
 }

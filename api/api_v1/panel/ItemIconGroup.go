@@ -2,6 +2,7 @@ package panel
 
 import (
 	"errors"
+	"regexp"
 	"strings"
 	"sun-panel/api/api_v1/common/apiData/commonApiStructs"
 	"sun-panel/api/api_v1/common/apiReturn"
@@ -22,13 +23,29 @@ type getListRequest struct {
 }
 
 type itemIconGroupEditRequest struct {
-	ID          uint   `json:"id"`
-	Icon        string `json:"icon"`
-	Title       string `json:"title"`
-	Description string `json:"description"`
-	Sort        int    `json:"sort"`
-	GroupType   string `json:"groupType"`
-	IsPrivate   *bool  `json:"isPrivate"`
+	ID              uint    `json:"id"`
+	Icon            string  `json:"icon"`
+	Title           string  `json:"title"`
+	Description     string  `json:"description"`
+	Sort            int     `json:"sort"`
+	GroupType       string  `json:"groupType"`
+	IsPrivate       *bool   `json:"isPrivate"`
+	TitleColorLight *string `json:"titleColorLight"`
+	TitleColorDark  *string `json:"titleColorDark"`
+}
+
+var groupTitleColorRe = regexp.MustCompile(`^#[0-9a-fA-F]{6}$`)
+
+// normalizeGroupTitleColor 校验并规范化分组标题颜色；空串表示跟随主题默认色
+func normalizeGroupTitleColor(raw string) (string, error) {
+	color := strings.TrimSpace(raw)
+	if color == "" {
+		return "", nil
+	}
+	if !groupTitleColorRe.MatchString(color) {
+		return "", errors.New("Title color must be a 6-digit hex color like #RRGGBB")
+	}
+	return strings.ToUpper(color), nil
 }
 
 var groupInitLockPool keyedLockPool[uint]
@@ -181,6 +198,24 @@ func (a *ItemIconGroup) Edit(c *gin.Context) {
 	req.Icon = truncateRunes(strings.TrimSpace(req.Icon), 200)
 	req.Description = truncateRunes(strings.TrimSpace(req.Description), 1000)
 
+	var titleColorLight, titleColorDark string
+	if req.TitleColorLight != nil {
+		normalized, err := normalizeGroupTitleColor(*req.TitleColorLight)
+		if err != nil {
+			apiReturn.ErrorParamFomat(c, "titleColorLight: "+err.Error())
+			return
+		}
+		titleColorLight = normalized
+	}
+	if req.TitleColorDark != nil {
+		normalized, err := normalizeGroupTitleColor(*req.TitleColorDark)
+		if err != nil {
+			apiReturn.ErrorParamFomat(c, "titleColorDark: "+err.Error())
+			return
+		}
+		titleColorDark = normalized
+	}
+
 	rawGroupType := strings.TrimSpace(req.GroupType)
 
 	if req.ID != 0 {
@@ -204,6 +239,14 @@ func (a *ItemIconGroup) Edit(c *gin.Context) {
 			"icon":        req.Icon,
 			"title":       req.Title,
 			"description": req.Description,
+		}
+		if req.TitleColorLight != nil {
+			updated.TitleColorLight = titleColorLight
+			updateMap["title_color_light"] = titleColorLight
+		}
+		if req.TitleColorDark != nil {
+			updated.TitleColorDark = titleColorDark
+			updateMap["title_color_dark"] = titleColorDark
 		}
 		if rawGroupType != "" {
 			normalizedType := normalizeGroupType(rawGroupType)
@@ -229,13 +272,15 @@ func (a *ItemIconGroup) Edit(c *gin.Context) {
 	}
 
 	created := models.ItemIconGroup{
-		Icon:        req.Icon,
-		Title:       req.Title,
-		Description: req.Description,
-		Sort:        req.Sort,
-		GroupType:   normalizeGroupType(rawGroupType),
-		IsPrivate:   req.IsPrivate != nil && *req.IsPrivate,
-		UserId:      userInfo.ID,
+		Icon:            req.Icon,
+		Title:           req.Title,
+		Description:     req.Description,
+		Sort:            req.Sort,
+		GroupType:       normalizeGroupType(rawGroupType),
+		IsPrivate:       req.IsPrivate != nil && *req.IsPrivate,
+		TitleColorLight: titleColorLight,
+		TitleColorDark:  titleColorDark,
+		UserId:          userInfo.ID,
 	}
 	if created.Sort == 0 {
 		created.Sort = 9999

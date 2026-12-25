@@ -89,13 +89,15 @@ type backupExportItem struct {
 }
 
 type backupExportGroup struct {
-	Title       string             `json:"title"`
-	Icon        string             `json:"icon"`
-	Description string             `json:"description"`
-	Sort        int                `json:"sort"`
-	GroupType   string             `json:"groupType"`
-	IsPrivate   bool               `json:"isPrivate"`
-	Children    []backupExportItem `json:"children"`
+	Title           string             `json:"title"`
+	Icon            string             `json:"icon"`
+	Description     string             `json:"description"`
+	Sort            int                `json:"sort"`
+	GroupType       string             `json:"groupType"`
+	IsPrivate       bool               `json:"isPrivate"`
+	TitleColorLight string             `json:"titleColorLight,omitempty"`
+	TitleColorDark  string             `json:"titleColorDark,omitempty"`
+	Children        []backupExportItem `json:"children"`
 }
 
 type backupManifest struct {
@@ -446,6 +448,12 @@ func prepareImportGroups(userID uint, rawGroups []importOverwriteGroup, urlRewri
 		}
 		if grp.Icon == "" {
 			grp.Icon = "lucide:folder"
+		}
+		if colorLight, err := normalizeGroupTitleColor(g.TitleColorLight); err == nil {
+			grp.TitleColorLight = colorLight
+		}
+		if colorDark, err := normalizeGroupTitleColor(g.TitleColorDark); err == nil {
+			grp.TitleColorDark = colorDark
 		}
 
 		rawChildren := g.Items
@@ -1008,13 +1016,15 @@ func (a *ItemIcon) ExportBackupZip(c *gin.Context) {
 				})
 			}
 			exportGroups = append(exportGroups, backupExportGroup{
-				Title:       g.Title,
-				Icon:        g.Icon,
-				Description: g.Description,
-				Sort:        gi + 1,
-				GroupType:   gt,
-				IsPrivate:   g.IsPrivate,
-				Children:    children,
+				Title:           g.Title,
+				Icon:            g.Icon,
+				Description:     g.Description,
+				Sort:            gi + 1,
+				GroupType:       gt,
+				IsPrivate:       g.IsPrivate,
+				TitleColorLight: g.TitleColorLight,
+				TitleColorDark:  g.TitleColorDark,
+				Children:        children,
 			})
 		}
 	}
